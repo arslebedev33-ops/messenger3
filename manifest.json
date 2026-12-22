@@ -1,0 +1,16 @@
+{
+  "name": "Mini Messenger",
+  "short_name": "Мессенджер",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#667eea",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/134/134914.png",
+      "sizes": "512x512",
+      "type": "image/png"
+      "type": "image/png"
+    }
+  ]
+}
