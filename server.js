@@ -16,25 +16,38 @@ app.get('/', (req, res) => {
 <title>Mini Messenger</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
-.card { background: #fff; border-radius: 16px; width: 100%; max-width: 480px; height: 90vh; max-height: 700px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.3); overflow: hidden; position: relative; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: linear-gradient(135deg, #667eea, #764ba2); min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; transition: background .3s; }
+body.dark { background: #1a1a1a; }
+.card { background: #fff; border-radius: 16px; width: 100%; max-width: 480px; height: 90vh; max-height: 700px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.3); overflow: hidden; position: relative; transition: background .3s; }
+body.dark .card { background: #121212; }
 .header { padding: 16px 20px; background: #4f46e5; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .header h1 { font-size: 18px; white-space: nowrap; }
-.online { font-size: 12px; opacity: .85; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 55%; }
-.messages { flex: 1; overflow-y: auto; padding: 16px; background: #f5f5f7; display: flex; flex-direction: column; gap: 8px; }
+.header-right { display: flex; align-items: center; gap: 10px; }
+.online { font-size: 12px; opacity: .85; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+.theme-btn { background: rgba(255,255,255,.15); border: none; color: #fff; border-radius: 10px; width: 34px; height: 34px; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.theme-btn:hover { background: rgba(255,255,255,.25); }
+.messages { flex: 1; overflow-y: auto; padding: 16px; background: #f5f5f7; display: flex; flex-direction: column; gap: 8px; transition: background .3s; }
+body.dark .messages { background: #2b2b2b; }
 .msg { max-width: 75%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4; }
 .msg.own { align-self: flex-end; background: #4f46e5; color: #fff; border-bottom-right-radius: 4px; }
 .msg.other { align-self: flex-start; background: #fff; color: #111; border-bottom-left-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+body.dark .msg.other { background: #3d3d3d; color: #e5e5f0; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .msg .author { font-size: 11px; opacity: .7; margin-bottom: 2px; }
 .msg .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
 .system { align-self: center; font-size: 12px; color: #888; background: #e5e5ea; padding: 3px 10px; border-radius: 10px; }
-.input-row { display: flex; padding: 12px; background: #fff; border-top: 1px solid #eee; gap: 8px; }
-.input-row input { flex: 1; border: 1px solid #ddd; border-radius: 20px; padding: 10px 16px; font-size: 14px; outline: none; }
+body.dark .system { color: #bbb; background: #3d3d3d; }
+.input-row { display: flex; padding: 12px; background: #fff; border-top: 1px solid #eee; gap: 8px; transition: background .3s, border-color .3s; }
+body.dark .input-row { background: #0a0a0a; border-top-color: #2b2b2b; }
+.input-row input { flex: 1; border: 1px solid #ddd; border-radius: 20px; padding: 10px 16px; font-size: 14px; outline: none; background: #fff; color: #111; }
+body.dark .input-row input { background: #1f1f1f; border-color: #333; color: #e5e5f0; }
 .input-row button { background: #4f46e5; color: #fff; border: none; border-radius: 20px; padding: 10px 20px; font-size: 14px; cursor: pointer; font-weight: 600; }
 .login { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; justify-content: center; align-items: center; }
 .login .box { background: #fff; padding: 24px; border-radius: 16px; width: 90%; max-width: 320px; }
+body.dark .login .box { background: #1a1a1a; }
 .login .box h2 { margin-bottom: 12px; font-size: 18px; }
-.login .box input { width: 100%; padding: 10px 14px; border: 1px solid #ddd; border-radius: 10px; font-size: 14px; margin-bottom: 12px; outline: none; }
+body.dark .login .box h2 { color: #e5e5f0; }
+.login .box input { width: 100%; padding: 10px 14px; border: 1px solid #ddd; border-radius: 10px; font-size: 14px; margin-bottom: 12px; outline: none; background: #fff; color: #111; }
+body.dark .login .box input { background: #1f1f1f; border-color: #333; color: #e5e5f0; }
 .login .box button { width: 100%; background: #4f46e5; color: #fff; border: none; padding: 10px; border-radius: 10px; font-size: 14px; cursor: pointer; font-weight: 600; }
 .hidden { display: none !important; }
 </style>
@@ -43,7 +56,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 <div class="card">
   <div class="header">
     <h1>💬 Mini Messenger</h1>
-    <div class="online" id="online">0 онлайн</div>
+    <div class="header-right">
+      <div class="online" id="online">0 онлайн</div>
+      <button class="theme-btn" id="themeBtn" title="Сменить тему">🌙</button>
+    </div>
   </div>
   <div class="messages" id="messages"></div>
   <div class="input-row hidden" id="inputRow">
@@ -65,6 +81,19 @@ let myName = '';
 const $ = (id) => document.getElementById(id);
 const messagesEl = $('messages');
 const msgInput = $('msgInput');
+
+const themeBtn = $('themeBtn');
+const savedTheme = localStorage.getItem('theme');
+if (savedTheme === 'dark') {
+  document.body.classList.add('dark');
+  themeBtn.textContent = '☀️';
+}
+themeBtn.onclick = () => {
+  document.body.classList.toggle('dark');
+  const isDark = document.body.classList.contains('dark');
+  themeBtn.textContent = isDark ? '☀️' : '🌙';
+  localStorage.setItem('theme', isDark ? 'dark' : 'light');
+};
 
 function fmtTime(ts) {
   return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
