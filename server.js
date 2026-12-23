@@ -28,19 +28,22 @@ body.dark .card { background: #121212; }
 .theme-btn:hover { background: rgba(255,255,255,.25); }
 .messages { flex: 1; overflow-y: auto; padding: 16px; background: #f5f5f7; display: flex; flex-direction: column; gap: 8px; transition: background .3s; }
 body.dark .messages { background: #2b2b2b; }
-.msg { max-width: 75%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4; }
+.msg { max-width: 75%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.4; word-break: break-word; }
 .msg.own { align-self: flex-end; background: #4f46e5; color: #fff; border-bottom-right-radius: 4px; }
 .msg.other { align-self: flex-start; background: #fff; color: #111; border-bottom-left-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 body.dark .msg.other { background: #3d3d3d; color: #e5e5f0; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .msg .author { font-size: 11px; opacity: .7; margin-bottom: 2px; }
 .msg .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
+.msg img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; cursor: pointer; }
 .system { align-self: center; font-size: 12px; color: #888; background: #e5e5ea; padding: 3px 10px; border-radius: 10px; }
 body.dark .system { color: #bbb; background: #3d3d3d; }
-.input-row { display: flex; padding: 12px; background: #fff; border-top: 1px solid #eee; gap: 8px; transition: background .3s, border-color .3s; }
+.input-row { display: flex; padding: 12px; background: #fff; border-top: 1px solid #eee; gap: 8px; align-items: center; transition: background .3s, border-color .3s; }
 body.dark .input-row { background: #0a0a0a; border-top-color: #2b2b2b; }
-.input-row input { flex: 1; border: 1px solid #ddd; border-radius: 20px; padding: 10px 16px; font-size: 14px; outline: none; background: #fff; color: #111; }
-body.dark .input-row input { background: #1f1f1f; border-color: #333; color: #e5e5f0; }
-.input-row button { background: #4f46e5; color: #fff; border: none; border-radius: 20px; padding: 10px 20px; font-size: 14px; cursor: pointer; font-weight: 600; }
+.input-row input[type="text"] { flex: 1; border: 1px solid #ddd; border-radius: 20px; padding: 10px 16px; font-size: 14px; outline: none; background: #fff; color: #111; }
+body.dark .input-row input[type="text"] { background: #1f1f1f; border-color: #333; color: #e5e5f0; }
+.attach-btn { background: none; border: none; font-size: 22px; cursor: pointer; color: #4f46e5; padding: 4px; }
+body.dark .attach-btn { color: #a5a5ff; }
+.input-row button[type="submit"], #sendBtn { background: #4f46e5; color: #fff; border: none; border-radius: 20px; padding: 10px 20px; font-size: 14px; cursor: pointer; font-weight: 600; }
 .login { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; justify-content: center; align-items: center; }
 .login .box { background: #fff; padding: 24px; border-radius: 16px; width: 90%; max-width: 320px; }
 body.dark .login .box { background: #1a1a1a; }
@@ -63,7 +66,9 @@ body.dark .login .box input { background: #1f1f1f; border-color: #333; color: #e
   </div>
   <div class="messages" id="messages"></div>
   <div class="input-row hidden" id="inputRow">
-    <input id="msgInput" placeholder="Напиши сообщение..." autocomplete="off" />
+    <button class="attach-btn" id="attachBtn" title="Отправить картинку">📎</button>
+    <input type="file" id="fileInput" accept="image/*" style="display:none" />
+    <input id="msgInput" type="text" placeholder="Напиши сообщение..." autocomplete="off" />
     <button id="sendBtn">→</button>
   </div>
   <div class="login" id="login">
@@ -107,9 +112,16 @@ function addMessage(msg, own) {
     a.textContent = msg.user;
     el.appendChild(a);
   }
-  const t = document.createElement('div');
-  t.textContent = msg.text;
-  el.appendChild(t);
+  if (msg.image) {
+    const img = document.createElement('img');
+    img.src = msg.image;
+    img.onclick = () => window.open(msg.image, '_blank');
+    el.appendChild(img);
+  } else {
+    const t = document.createElement('div');
+    t.textContent = msg.text;
+    el.appendChild(t);
+  }
   const time = document.createElement('div');
   time.className = 'time';
   time.textContent = fmtTime(msg.time);
@@ -143,11 +155,30 @@ function send() {
 }
 $('sendBtn').onclick = send;
 msgInput.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+
+$('attachBtn').onclick = () => $('fileInput').click();
+$('fileInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.size > 500 * 1024) {
+    addSystem('Картинка слишком большая (макс. 500 КБ)');
+    e.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    socket.emit('image', reader.result);
+    e.target.value = '';
+  };
+  reader.readAsDataURL(file);
+});
+
 socket.on('history', (list) => {
   messagesEl.innerHTML = '';
   list.forEach(m => addMessage(m, m.user === myName));
 });
 socket.on('message', (m) => addMessage(m, m.user === myName));
+socket.on('image', (m) => addMessage(m, m.user === myName));
 socket.on('system', addSystem);
 socket.on('users', (users) => {
   const names = users.filter(Boolean);
@@ -203,6 +234,15 @@ io.on('connection', (socket) => {
     history.push(msg);
     if (history.length > 100) history.shift();
     io.emit('message', msg);
+  });
+
+  socket.on('image', (dataUrl) => {
+    const username = users.get(socket.id);
+    if (!username || !dataUrl || !dataUrl.startsWith('data:image/')) return;
+    const msg = { user: username, image: dataUrl, time: Date.now() };
+    history.push(msg);
+    if (history.length > 100) history.shift();
+    io.emit('image', msg);
   });
 
   socket.on('disconnect', () => {
