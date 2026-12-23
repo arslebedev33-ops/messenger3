@@ -67,7 +67,7 @@ input:focus { border-color: #4f46e5; }
 .msg img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; cursor: pointer; }
 .msg .author { font-size: 11px; opacity: .7; margin-bottom: 3px; }
 .msg .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
-.msg .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.5); border: none; color: #ff6b6b; border-radius: 6px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: none; }
+.msg .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.5); border: none; color: #ff6b6b; border-radius: 6px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
 .msg:hover .del-btn { display: block; }
 .system { align-self: center; font-size: 12px; color: #bbb; background: #3d3d3d; padding: 3px 10px; border-radius: 10px; }
 .input-row { display: flex; padding: 8px 6px; background: #0a0a0a; gap: 4px; align-items: center; }
