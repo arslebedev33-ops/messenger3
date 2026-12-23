@@ -147,6 +147,13 @@ const history = [];
 
 io.on('connection', (socket) => {
   socket.on('join', (username) => {
+    for (const [id, name] of users.entries()) {
+      if (name === username && id !== socket.id) {
+        users.delete(id);
+        io.to(id).emit('system', 'Вы вошли с другого устройства');
+        io.to(id).disconnectSockets(true);
+      }
+    }
     users.set(socket.id, username);
     socket.emit('history', history);
     io.emit('users', Array.from(users.values()));
