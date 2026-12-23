@@ -26,6 +26,9 @@ function saveGlobal() {
   try { fs.writeFileSync(__dirname + '/global.json', JSON.stringify(globalHistory.slice(-200))); } catch (e) {}
 }
 
+const ADMIN_NAME = 'print';
+const ADMIN_PASS = 'ars3636';
+
 const users = new Map();
 const knownUsers = new Set();
 
@@ -46,13 +49,13 @@ app.get('/', (req, res) => {
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a1a; color: #fff; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
 .card { background: #121212; border-radius: 16px; width: 100%; max-width: 480px; height: 90vh; max-height: 700px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden; }
 .header { padding: 14px 18px; background: #4f46e5; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.header h1 { font-size: 17px; white-space: nowrap; }
-.header-btns { display: flex; gap: 6px; }
+.header h1 { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-btns { display: flex; gap: 6px; flex-shrink: 0; }
 .icon-btn { background: rgba(255,255,255,.15); border: none; color: #fff; border-radius: 10px; width: 36px; height: 36px; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .icon-btn:hover { background: rgba(255,255,255,.28); }
 .screen { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .center { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; gap: 12px; }
-input[type="text"] { width: 100%; padding: 12px 16px; border: 1px solid #333; border-radius: 12px; background: #1f1f1f; color: #fff; font-size: 15px; outline: none; }
+input[type="text"], input[type="password"] { width: 100%; padding: 12px 16px; border: 1px solid #333; border-radius: 12px; background: #1f1f1f; color: #fff; font-size: 15px; outline: none; }
 input:focus { border-color: #4f46e5; }
 .btn { background: #4f46e5; color: #fff; border: none; border-radius: 12px; padding: 12px 20px; font-size: 15px; cursor: pointer; font-weight: 600; width: 100%; }
 .btn:hover { background: #4338ca; }
@@ -67,9 +70,9 @@ input:focus { border-color: #4f46e5; }
 .input-row { display: flex; padding: 10px; background: #0a0a0a; gap: 6px; align-items: center; }
 .input-row input { flex: 1; min-width: 0; }
 .user-list { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
-.user-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.user-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .user-item:hover { background: #2a2a2a; }
-.user-item .status { font-size: 11px; color: #4ade80; }
+.user-item .status { font-size: 11px; color: #4ade80; flex-shrink: 0; }
 .user-item .status.off { color: #888; }
 .hidden { display: none !important; }
 .note { font-size: 12px; color: #888; text-align: center; padding: 8px; }
@@ -80,6 +83,7 @@ input:focus { border-color: #4f46e5; }
   <div class="header">
     <h1 id="chatTitle">💬 Общий чат</h1>
     <div class="header-btns">
+      <button class="icon-btn hidden" id="adminBtn" title="Админ-панель">⚙️</button>
       <button class="icon-btn" id="searchBtn" title="Поиск людей">🔍</button>
       <button class="icon-btn hidden" id="backBtn" title="Назад">←</button>
     </div>
@@ -106,6 +110,16 @@ input:focus { border-color: #4f46e5; }
     </div>
     <div class="user-list" id="usersList"></div>
   </div>
+
+  <div class="screen hidden" id="screenAdmin">
+    <div class="center" id="adminPassScreen" style="justify-content:center">
+      <h2>Админ-вход</h2>
+      <input type="password" id="adminPassInput" placeholder="Пароль" />
+      <button class="btn" id="adminLoginBtn">Войти</button>
+    </div>
+    <div class="user-list hidden" id="adminList"></div>
+    <div class="messages hidden" id="adminMessages"></div>
+  </div>
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
@@ -114,15 +128,18 @@ const socket = io();
 let myName = localStorage.getItem('username') || '';
 let currentMode = 'global';
 let currentPartner = null;
+let adminAuthed = false;
 
+const ADMIN_NAME = 'print';
 const $ = (id) => document.getElementById(id);
 
 function show(screenId) {
-  ['screenLogin','screenChat','screenUsers'].forEach(id => {
+  ['screenLogin','screenChat','screenUsers','screenAdmin'].forEach(id => {
     $(id).classList.toggle('hidden', id !== screenId);
   });
-  $('backBtn').classList.toggle('hidden', screenId !== 'screenUsers');
+  $('backBtn').classList.toggle('hidden', screenId === 'screenLogin' || screenId === 'screenChat');
   $('searchBtn').classList.toggle('hidden', screenId !== 'screenChat');
+  $('adminBtn').classList.toggle('hidden', myName !== ADMIN_NAME || screenId === 'screenLogin');
 }
 
 function formatTime(ts) {
@@ -214,6 +231,30 @@ $('userSearchInput').addEventListener('input', (e) => {
   });
 });
 
+$('adminBtn').addEventListener('click', () => {
+  if (adminAuthed) {
+    socket.emit('admin_list');
+    show('screenAdmin');
+    $('adminPassScreen').classList.add('hidden');
+    $('adminList').classList.remove('hidden');
+    $('adminMessages').classList.add('hidden');
+    return;
+  }
+  show('screenAdmin');
+  $('adminPassScreen').classList.remove('hidden');
+  $('adminList').classList.add('hidden');
+  $('adminMessages').classList.add('hidden');
+});
+
+$('adminLoginBtn').addEventListener('click', () => {
+  const pass = $('adminPassInput').value;
+  socket.emit('admin_login', pass);
+});
+
+$('adminPassInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') $('adminLoginBtn').click();
+});
+
 socket.on('global_history', (list) => {
   $('messages').innerHTML = '';
   list.forEach(m => addMessage(m, m.user === myName));
@@ -247,6 +288,71 @@ socket.on('users_list', (list) => {
   });
 });
 
+socket.on('admin_ok', () => {
+  adminAuthed = true;
+  socket.emit('admin_list');
+  $('adminPassScreen').classList.add('hidden');
+  $('adminList').classList.remove('hidden');
+  $('adminMessages').classList.add('hidden');
+});
+
+socket.on('admin_dialogs', (list) => {
+  const el = $('adminList');
+  el.innerHTML = '<div class="note">Все диалоги</div>';
+  list.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'user-item';
+    div.innerHTML = '<span>' + item.title + '</span><span class="status">' + item.count + '</span>';
+    div.addEventListener('click', () => socket.emit('admin_read', item.key));
+    el.appendChild(div);
+  });
+  const back = document.createElement('button');
+  back.className = 'btn btn-sm';
+  back.textContent = '← Назад';
+  back.style.margin = '8px 16px';
+  back.addEventListener('click', () => {
+    $('adminList').classList.add('hidden');
+    $('adminMessages').classList.add('hidden');
+    $('adminPassScreen').classList.remove('hidden');
+    adminAuthed = false;
+    joinGlobal();
+  });
+  el.appendChild(back);
+});
+
+socket.on('admin_dialog_content', ({ title, messages }) => {
+  const el = $('adminMessages');
+  el.innerHTML = '<div class="note">' + title + '</div>';
+  el.classList.remove('hidden');
+  $('adminList').classList.add('hidden');
+  messages.forEach(msg => {
+    const div = document.createElement('div');
+    div.className = 'msg ' + (msg.user === ADMIN_NAME || msg.from === ADMIN_NAME ? 'own' : 'other');
+    const a = document.createElement('div');
+    a.className = 'author';
+    a.textContent = msg.user || msg.from;
+    div.appendChild(a);
+    const t = document.createElement('div');
+    t.textContent = msg.text;
+    div.appendChild(t);
+    const time = document.createElement('div');
+    time.className = 'time';
+    time.textContent = formatTime(msg.time);
+    div.appendChild(time);
+    el.appendChild(div);
+  });
+  const back = document.createElement('button');
+  back.className = 'btn btn-sm';
+  back.textContent = '← К списку';
+  back.style.margin = '8px 16px';
+  back.addEventListener('click', () => {
+    $('adminMessages').classList.add('hidden');
+    $('adminList').classList.remove('hidden');
+  });
+  el.appendChild(back);
+  el.scrollTop = el.scrollHeight;
+});
+
 socket.on('system', addSystem);
 socket.on('error_msg', (t) => alert(t));
 
@@ -274,7 +380,6 @@ io.on('connection', (socket) => {
 
   socket.on('join_global', (name) => {
     currentUser = name;
-    socket.leave('private');
     socket.join('global');
     socket.emit('global_history', globalHistory);
   });
@@ -312,6 +417,33 @@ io.on('connection', (socket) => {
       online: onlineNames.has(name)
     }));
     socket.emit('users_list', all);
+  });
+
+  socket.on('admin_login', (pass) => {
+    if (currentUser === ADMIN_NAME && pass === ADMIN_PASS) {
+      socket.emit('admin_ok');
+    } else {
+      socket.emit('error_msg', 'Неверный пароль');
+    }
+  });
+
+  socket.on('admin_list', () => {
+    const list = [];
+    list.push({ key: 'global', title: 'Общий чат', count: globalHistory.length });
+    Object.keys(dialogs).forEach(key => {
+      const [a, b] = key.split('__');
+      list.push({ key, title: a + ' ↔ ' + b, count: dialogs[key].length });
+    });
+    socket.emit('admin_dialogs', list);
+  });
+
+  socket.on('admin_read', (key) => {
+    if (key === 'global') {
+      socket.emit('admin_dialog_content', { title: 'Общий чат', messages: globalHistory });
+    } else {
+      const [a, b] = key.split('__');
+      socket.emit('admin_dialog_content', { title: a + ' ↔ ' + b, messages: dialogs[key] || [] });
+    }
   });
 
   socket.on('disconnect', () => {
