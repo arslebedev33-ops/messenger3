@@ -26,10 +26,21 @@ function saveGlobal() {
   try { fs.writeFileSync(__dirname + '/global.json', JSON.stringify(globalHistory.slice(-200))); } catch (e) {}
 }
 
+let callsLog = [];
+try {
+  if (fs.existsSync(__dirname + '/calls.json')) {
+    callsLog = JSON.parse(fs.readFileSync(__dirname + '/calls.json', 'utf8'));
+  }
+} catch (e) { callsLog = []; }
+function saveCalls() {
+  try { fs.writeFileSync(__dirname + '/calls.json', JSON.stringify(callsLog.slice(-500))); } catch (e) {}
+}
+
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
 const users = new Map();
 const knownUsers = new Set();
+const activeCalls = new Map();
 
 function dialogKey(a, b) {
   return [a, b].sort().join('__');
@@ -50,7 +61,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 .header { padding: 14px 18px; background: #4f46e5; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .header h1 { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .header-btns { display: flex; gap: 6px; flex-shrink: 0; }
-.icon-btn { background: rgba(255,255,255,.15); border: none; color: #fff; border-radius: 10px; width: 28px; height: 28px; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.icon-btn { background: rgba(255,255,255,.15); border: none; color: #fff; border-radius: 10px; width: 28px; height: 28px; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; }
 .icon-btn:hover { background: rgba(255,255,255,.28); }
 .screen { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .center { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; gap: 12px; }
@@ -68,7 +79,6 @@ input:focus { border-color: #4f46e5; }
 .msg .author { font-size: 11px; opacity: .7; margin-bottom: 3px; }
 .msg .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
 .msg .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.5); border: none; color: #ff6b6b; border-radius: 6px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
-.msg:hover .del-btn { display: block; }
 .system { align-self: center; font-size: 12px; color: #bbb; background: #3d3d3d; padding: 3px 10px; border-radius: 10px; }
 .input-row { display: flex; padding: 8px 6px; background: #0a0a0a; gap: 4px; align-items: center; }
 .input-row input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 14px; }
@@ -85,6 +95,13 @@ input:focus { border-color: #4f46e5; }
 .emoji-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 8px 14px; background: #0a0a0a; }
 .emoji-btn { font-size: 24px; background: none; border: none; cursor: pointer; padding: 4px; border-radius: 6px; }
 .emoji-btn:hover { background: #1f1f1f; }
+.call-overlay { position: absolute; inset: 0; background: rgba(0,0,0,.85); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 20px; z-index: 100; }
+.call-name { font-size: 22px; font-weight: 600; }
+.call-status { font-size: 14px; color: #aaa; }
+.call-btn { width: 70px; height: 70px; border-radius: 50%; border: none; font-size: 28px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.call-btn.accept { background: #4ade80; color: #fff; }
+.call-btn.decline { background: #ef4444; color: #fff; }
+.call-btns { display: flex; gap: 40px; }
 .hidden { display: none !important; }
 .note { font-size: 12px; color: #888; text-align: center; padding: 8px; }
 </style>
@@ -116,6 +133,7 @@ input:focus { border-color: #4f46e5; }
       <button class="emoji-btn">😎</button><button class="emoji-btn">😢</button><button class="emoji-btn">😡</button><button class="emoji-btn">🤔</button><button class="emoji-btn">👏</button><button class="emoji-btn">🙏</button>
     </div>
     <div class="input-row">
+      <button class="icon-btn" id="callBtn" title="Позвонить">📞</button>
       <button class="icon-btn" id="emojiBtn" title="Эмодзи">😀</button>
       <button class="icon-btn" id="giftBtn" title="Подарки">🎁</button>
       <button class="icon-btn" id="imgBtn" title="Картинка">🖼️</button>
@@ -170,6 +188,15 @@ input:focus { border-color: #4f46e5; }
     <div class="user-list hidden" id="adminList"></div>
     <div class="messages hidden" id="adminMessages"></div>
   </div>
+
+  <div class="call-overlay hidden" id="callOverlay">
+    <div class="call-name" id="callName">Звонок</div>
+    <div class="call-status" id="callStatus">Вызов...</div>
+    <div class="call-btns" id="callBtns">
+      <button class="call-btn accept hidden" id="acceptCallBtn">✓</button>
+      <button class="call-btn decline" id="declineCallBtn">✕</button>
+    </div>
+  </div>
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
@@ -180,6 +207,12 @@ let currentMode = 'global';
 let currentPartner = null;
 let adminAuthed = false;
 let typingTimer = null;
+
+let peerConnection = null;
+let localStream = null;
+let currentCallPartner = null;
+let callTimer = null;
+let callStartTime = null;
 
 const ADMIN_NAME = 'print';
 const $ = (id) => document.getElementById(id);
@@ -366,6 +399,24 @@ $('fileInput').addEventListener('change', (e) => {
   reader.readAsDataURL(file);
 });
 
+$('callBtn').addEventListener('click', () => {
+  if (currentMode !== 'private' || !currentPartner) {
+    alert('Звонки доступны только в личном чате');
+    return;
+  }
+  startCall(currentPartner, true);
+});
+
+$('acceptCallBtn').addEventListener('click', () => {
+  $('acceptCallBtn').classList.add('hidden');
+  $('callStatus').textContent = 'Подключение...';
+  acceptCall();
+});
+
+$('declineCallBtn').addEventListener('click', () => {
+  endCall(true);
+});
+
 $('searchBtn').addEventListener('click', () => {
   socket.emit('get_users');
   show('screenUsers');
@@ -433,6 +484,139 @@ $('adminLoginBtn').addEventListener('click', () => {
 
 $('adminPassInput').addEventListener('keydown', e => {
   if (e.key === 'Enter') $('adminLoginBtn').click();
+});
+
+async function startCall(partner, isCaller) {
+  currentCallPartner = partner;
+  $('callName').textContent = partner;
+  $('callStatus').textContent = isCaller ? 'Вызов...' : 'Входящий звонок';
+  $('callOverlay').classList.remove('hidden');
+  $('acceptCallBtn').classList.toggle('hidden', isCaller);
+  $('declineCallBtn').textContent = isCaller ? '✕' : '✕';
+
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  } catch (e) {
+    alert('Нужен доступ к микрофону');
+    endCall(true);
+    return;
+  }
+
+  if (isCaller) {
+    socket.emit('call_invite', { from: myName, to: partner });
+  }
+
+  const config = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+  peerConnection = new RTCPeerConnection(config);
+  localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+  peerConnection.ontrack = (event) => {
+    const audio = new Audio();
+    audio.srcObject = event.streams[0];
+    audio.play();
+  };
+
+  peerConnection.onicecandidate = (event) => {
+    if (event.candidate) {
+      socket.emit('call_ice', { to: currentCallPartner, candidate: event.candidate });
+    }
+  };
+
+  socket.once('call_accepted', async () => {
+    const offer = await peerConnection.createOffer();
+    await peerConnection.setLocalDescription(offer);
+    socket.emit('call_offer', { to: currentCallPartner, offer });
+    $('callStatus').textContent = 'Соединение...';
+  });
+}
+
+async function acceptCall() {
+  const offer = window._pendingOffer;
+  if (!offer || !peerConnection) return;
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+  const answer = await peerConnection.createAnswer();
+  await peerConnection.setLocalDescription(answer);
+  socket.emit('call_answer', { to: currentCallPartner, answer });
+  $('callStatus').textContent = 'Соединение...';
+}
+
+function endCall(notifyPartner) {
+  if (notifyPartner && currentCallPartner) {
+    socket.emit('call_end', { to: currentCallPartner });
+  }
+  if (peerConnection) {
+    peerConnection.close();
+    peerConnection = null;
+  }
+  if (localStream) {
+    localStream.getTracks().forEach(t => t.stop());
+    localStream = null;
+  }
+  if (callTimer) {
+    clearInterval(callTimer);
+    callTimer = null;
+  }
+  $('callOverlay').classList.add('hidden');
+  $('acceptCallBtn').classList.add('hidden');
+  currentCallPartner = null;
+  window._pendingOffer = null;
+}
+
+socket.on('call_incoming', ({ from, offer }) => {
+  if (currentCallPartner) {
+    socket.emit('call_busy', { to: from });
+    return;
+  }
+  currentCallPartner = from;
+  window._pendingOffer = offer;
+  $('callName').textContent = from;
+  $('callStatus').textContent = 'Входящий звонок';
+  $('callOverlay').classList.remove('hidden');
+  $('acceptCallBtn').classList.remove('hidden');
+  startCall(from, false);
+});
+
+socket.on('call_accepted', async () => {
+  if (!peerConnection) return;
+  const offer = await peerConnection.createOffer();
+  await peerConnection.setLocalDescription(offer);
+  socket.emit('call_offer', { to: currentCallPartner, offer });
+  $('callStatus').textContent = 'Соединение...';
+});
+
+socket.on('call_offer', async ({ from, offer }) => {
+  if (!peerConnection) return;
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+  const answer = await peerConnection.createAnswer();
+  await peerConnection.setLocalDescription(answer);
+  socket.emit('call_answer', { to: from, answer });
+});
+
+socket.on('call_answer', async ({ from, answer }) => {
+  if (!peerConnection) return;
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+  $('callStatus').textContent = 'Разговор идёт';
+  callStartTime = Date.now();
+  callTimer = setInterval(() => {
+    const sec = Math.floor((Date.now() - callStartTime) / 1000);
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    $('callStatus').textContent = m + ':' + s;
+  }, 1000);
+});
+
+socket.on('call_ice', async ({ candidate }) => {
+  if (!peerConnection) return;
+  try { await peerConnection.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) {}
+});
+
+socket.on('call_end', () => {
+  endCall(false);
+});
+
+socket.on('call_busy', () => {
+  alert('Абонент занят');
+  endCall(false);
 });
 
 socket.on('global_history', (list) => {
@@ -691,6 +875,59 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('call_invite', ({ from, to }) => {
+    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
+    if (targetSocket) {
+      io.to(targetSocket[0]).emit('call_incoming', { from, offer: null });
+    }
+  });
+
+  socket.on('call_accepted', ({ from, to }) => {
+    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === from);
+    if (targetSocket) {
+      io.to(targetSocket[0]).emit('call_accepted');
+    }
+  });
+
+  socket.on('call_offer', ({ to, offer }) => {
+    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
+    if (targetSocket) {
+      io.to(targetSocket[0]).emit('call_offer', { from: currentUser, offer });
+    }
+  });
+
+  socket.on('call_answer', ({ to, answer }) => {
+    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
+    if (targetSocket) {
+      io.to(targetSocket[0]).emit('call_answer', { from: currentUser, answer });
+    }
+  });
+
+  socket.on('call_ice', ({ to, candidate }) => {
+    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
+    if (targetSocket) {
+      io.to(targetSocket[0]).emit('call_ice', { from: currentUser, candidate });
+    }
+  });
+
+  socket.on('call_end', ({ to }) => {
+    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
+    if (targetSocket) {
+      io.to(targetSocket[0]).emit('call_end');
+    }
+    if (currentUser) {
+      callsLog.push({ from: currentUser, to, time: Date.now(), duration: 0 });
+      saveCalls();
+    }
+  });
+
+  socket.on('call_busy', ({ to }) => {
+    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
+    if (targetSocket) {
+      io.to(targetSocket[0]).emit('call_busy');
+    }
+  });
+
   socket.on('admin_login', (pass) => {
     if (currentUser === ADMIN_NAME && pass === ADMIN_PASS) {
       socket.emit('admin_ok');
@@ -706,12 +943,15 @@ io.on('connection', (socket) => {
       const [a, b] = key.split('__');
       list.push({ key, title: a + ' ↔ ' + b, count: dialogs[key].length });
     });
+    list.push({ key: 'calls', title: '📞 Журнал звонков', count: callsLog.length });
     socket.emit('admin_dialogs', list);
   });
 
   socket.on('admin_read', (key) => {
     if (key === 'global') {
       socket.emit('admin_dialog_content', { title: 'Общий чат', messages: globalHistory });
+    } else if (key === 'calls') {
+      socket.emit('admin_dialog_content', { title: '📞 Журнал звонков', messages: callsLog.map(c => ({ from: c.from, text: '→ ' + c.to + ' (' + Math.round((c.duration||0)) + ' сек)', time: c.time })) });
     } else {
       const [a, b] = key.split('__');
       socket.emit('admin_dialog_content', { title: a + ' ↔ ' + b, messages: dialogs[key] || [] });
