@@ -45,6 +45,10 @@ function dialogKey(a, b) {
   return [a, b].sort().join('__');
 }
 
+function findByUsername(name) {
+  return Array.from(users.entries()).find(([id, n]) => n === name);
+}
+
 app.get('/', (req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="ru">
@@ -56,7 +60,7 @@ app.get('/', (req, res) => {
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a1a; color: #fff; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
-.card { background: #121212; border-radius: 16px; width: 100%; max-width: 480px; height: 90vh; max-height: 700px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden; }
+.card { background: #121212; border-radius: 16px; width: 100%; max-width: 480px; height: 90vh; max-height: 700px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden; position: relative; }
 .header { padding: 14px 18px; background: #4f46e5; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .header h1 { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .header-btns { display: flex; gap: 6px; flex-shrink: 0; }
@@ -518,12 +522,18 @@ async function startCall(partner, isCaller) {
 
   if (isCaller) {
     peerConnection = createPeerConnection(partner);
+    const offer = await peerConnection.createOffer();
+    await peerConnection.setLocalDescription(offer);
+    socket.emit('call_offer', { to: partner, offer });
     socket.emit('call_invite', { from: myName, to: partner });
   }
 }
 
 async function acceptCall() {
-  if (!incomingOffer) return;
+  if (!incomingOffer) {
+    alert('Нет входящего предложения');
+    return;
+  }
   $('acceptCallBtn').classList.add('hidden');
   $('callStatus').textContent = 'Подключение...';
   try {
@@ -568,23 +578,15 @@ socket.on('call_incoming', ({ from }) => {
     return;
   }
   currentCallPartner = from;
-  incomingOffer = null;
   $('callName').textContent = from;
   $('callStatus').textContent = 'Входящий звонок';
   $('callOverlay').classList.remove('hidden');
   $('acceptCallBtn').classList.remove('hidden');
 });
 
-socket.on('call_accepted', async () => {
-  if (!peerConnection) return;
-  const offer = await peerConnection.createOffer();
-  await peerConnection.setLocalDescription(offer);
-  socket.emit('call_offer', { to: currentCallPartner, offer });
-  $('callStatus').textContent = 'Соединение...';
-});
-
 socket.on('call_offer', async ({ from, offer }) => {
   incomingOffer = offer;
+  $('callStatus').textContent = 'Входящий звонок';
 });
 
 socket.on('call_answer', async ({ from, answer }) => {
@@ -870,21 +872,10 @@ io.on('connection', (socket) => {
     }
   });
 
-  function findByUsername(name) {
-    return Array.from(users.entries()).find(([id, n]) => n === name);
-  }
-
   socket.on('call_invite', ({ from, to }) => {
     const target = findByUsername(to);
     if (target) {
       io.to(target[0]).emit('call_incoming', { from });
-    }
-  });
-
-  socket.on('call_accepted', ({ to }) => {
-    const target = findByUsername(to);
-    if (target) {
-      io.to(target[0]).emit('call_accepted');
     }
   });
 
@@ -913,6 +904,10 @@ io.on('connection', (socket) => {
     const target = findByUsername(to);
     if (target) {
       io.to(target[0]).emit('call_end');
+    }
+    if (currentUser) {
+      callsLog.push({ from: currentUser, to, time: Date.now() });
+      saveCalls();
     }
   });
 
