@@ -30,7 +30,6 @@ const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
 const users = new Map();
 const knownUsers = new Set();
-const bannedUsers = new Set();
 
 function dialogKey(a, b) {
   return [a, b].sort().join('__');
@@ -51,7 +50,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 .header { padding: 14px 18px; background: #4f46e5; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .header h1 { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .header-btns { display: flex; gap: 6px; flex-shrink: 0; }
-.icon-btn { background: rgba(255,255,255,.15); border: none; color: #fff; border-radius: 10px; width: 36px; height: 36px; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.icon-btn { background: rgba(255,255,255,.15); border: none; color: #fff; border-radius: 10px; width: 28px; height: 28px; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .icon-btn:hover { background: rgba(255,255,255,.28); }
 .screen { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .center { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; gap: 12px; }
@@ -71,8 +70,8 @@ input:focus { border-color: #4f46e5; }
 .msg .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.5); border: none; color: #ff6b6b; border-radius: 6px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: none; }
 .msg:hover .del-btn { display: block; }
 .system { align-self: center; font-size: 12px; color: #bbb; background: #3d3d3d; padding: 3px 10px; border-radius: 10px; }
-.input-row { display: flex; padding: 10px; background: #0a0a0a; gap: 6px; align-items: center; }
-.input-row input { flex: 1; min-width: 0; }
+.input-row { display: flex; padding: 8px 6px; background: #0a0a0a; gap: 4px; align-items: center; }
+.input-row input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 14px; }
 .typing { font-size: 12px; color: #aaa; padding: 0 14px 6px; height: 18px; }
 .user-list { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .user-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -251,9 +250,7 @@ function addMessage(msg, own) {
   }
   $('messages').appendChild(el);
   $('messages').scrollTop = $('messages').scrollHeight;
-  if (!own) {
-    playNotification();
-  }
+  if (!own) playNotification();
 }
 
 function addSystem(text) {
@@ -553,7 +550,7 @@ socket.on('admin_dialog_content', ({ title, messages }) => {
   el.scrollTop = el.scrollHeight;
 });
 
-socket.on('message_deleted', ({ mode, key, id }) => {
+socket.on('message_deleted', ({ id }) => {
   document.querySelectorAll('.msg').forEach(el => {
     if (el.dataset.msgId === String(id)) el.remove();
   });
@@ -680,7 +677,7 @@ io.on('connection', (socket) => {
       if (idx !== -1) {
         globalHistory.splice(idx, 1);
         saveGlobal();
-        io.to('global').emit('message_deleted', { mode: 'global', key: 'global', id });
+        io.to('global').emit('message_deleted', { id });
       }
     } else if (key) {
       if (dialogs[key]) {
@@ -688,7 +685,7 @@ io.on('connection', (socket) => {
         if (idx !== -1) {
           dialogs[key].splice(idx, 1);
           saveData();
-          io.to('private:' + key).emit('message_deleted', { mode: 'private', key, id });
+          io.to('private:' + key).emit('message_deleted', { id });
         }
       }
     }
@@ -727,5 +724,4 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log('http://localhost:' + PORT));
 server.listen(PORT, () => console.log('http://localhost:' + PORT));
