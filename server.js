@@ -40,7 +40,6 @@ const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
 const users = new Map();
 const knownUsers = new Set();
-const activeCalls = new Map();
 
 function dialogKey(a, b) {
   return [a, b].sort().join('__');
@@ -213,6 +212,7 @@ let localStream = null;
 let currentCallPartner = null;
 let callTimer = null;
 let callStartTime = null;
+let incomingOffer = null;
 
 const ADMIN_NAME = 'print';
 const $ = (id) => document.getElementById(id);
@@ -408,8 +408,6 @@ $('callBtn').addEventListener('click', () => {
 });
 
 $('acceptCallBtn').addEventListener('click', () => {
-  $('acceptCallBtn').classList.add('hidden');
-  $('callStatus').textContent = 'Подключение...';
   acceptCall();
 });
 
@@ -486,13 +484,29 @@ $('adminPassInput').addEventListener('keydown', e => {
   if (e.key === 'Enter') $('adminLoginBtn').click();
 });
 
+function createPeerConnection(partner) {
+  const config = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+  const pc = new RTCPeerConnection(config);
+  localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+  pc.ontrack = (event) => {
+    const audio = new Audio();
+    audio.srcObject = event.streams[0];
+    audio.play();
+  };
+  pc.onicecandidate = (event) => {
+    if (event.candidate) {
+      socket.emit('call_ice', { to: partner, candidate: event.candidate });
+    }
+  };
+  return pc;
+}
+
 async function startCall(partner, isCaller) {
   currentCallPartner = partner;
   $('callName').textContent = partner;
   $('callStatus').textContent = isCaller ? 'Вызов...' : 'Входящий звонок';
   $('callOverlay').classList.remove('hidden');
   $('acceptCallBtn').classList.toggle('hidden', isCaller);
-  $('declineCallBtn').textContent = isCaller ? '✕' : '✕';
 
   try {
     localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -503,41 +517,27 @@ async function startCall(partner, isCaller) {
   }
 
   if (isCaller) {
+    peerConnection = createPeerConnection(partner);
     socket.emit('call_invite', { from: myName, to: partner });
   }
-
-  const config = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-  peerConnection = new RTCPeerConnection(config);
-  localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
-
-  peerConnection.ontrack = (event) => {
-    const audio = new Audio();
-    audio.srcObject = event.streams[0];
-    audio.play();
-  };
-
-  peerConnection.onicecandidate = (event) => {
-    if (event.candidate) {
-      socket.emit('call_ice', { to: currentCallPartner, candidate: event.candidate });
-    }
-  };
-
-  socket.once('call_accepted', async () => {
-    const offer = await peerConnection.createOffer();
-    await peerConnection.setLocalDescription(offer);
-    socket.emit('call_offer', { to: currentCallPartner, offer });
-    $('callStatus').textContent = 'Соединение...';
-  });
 }
 
 async function acceptCall() {
-  const offer = window._pendingOffer;
-  if (!offer || !peerConnection) return;
-  await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+  if (!incomingOffer) return;
+  $('acceptCallBtn').classList.add('hidden');
+  $('callStatus').textContent = 'Подключение...';
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  } catch (e) {
+    alert('Нужен доступ к микрофону');
+    endCall(true);
+    return;
+  }
+  peerConnection = createPeerConnection(currentCallPartner);
+  await peerConnection.setRemoteDescription(new RTCSessionDescription(incomingOffer));
   const answer = await peerConnection.createAnswer();
   await peerConnection.setLocalDescription(answer);
   socket.emit('call_answer', { to: currentCallPartner, answer });
-  $('callStatus').textContent = 'Соединение...';
 }
 
 function endCall(notifyPartner) {
@@ -559,21 +559,20 @@ function endCall(notifyPartner) {
   $('callOverlay').classList.add('hidden');
   $('acceptCallBtn').classList.add('hidden');
   currentCallPartner = null;
-  window._pendingOffer = null;
+  incomingOffer = null;
 }
 
-socket.on('call_incoming', ({ from, offer }) => {
+socket.on('call_incoming', ({ from }) => {
   if (currentCallPartner) {
     socket.emit('call_busy', { to: from });
     return;
   }
   currentCallPartner = from;
-  window._pendingOffer = offer;
+  incomingOffer = null;
   $('callName').textContent = from;
   $('callStatus').textContent = 'Входящий звонок';
   $('callOverlay').classList.remove('hidden');
   $('acceptCallBtn').classList.remove('hidden');
-  startCall(from, false);
 });
 
 socket.on('call_accepted', async () => {
@@ -585,11 +584,7 @@ socket.on('call_accepted', async () => {
 });
 
 socket.on('call_offer', async ({ from, offer }) => {
-  if (!peerConnection) return;
-  await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
-  const answer = await peerConnection.createAnswer();
-  await peerConnection.setLocalDescription(answer);
-  socket.emit('call_answer', { to: from, answer });
+  incomingOffer = offer;
 });
 
 socket.on('call_answer', async ({ from, answer }) => {
@@ -875,56 +870,56 @@ io.on('connection', (socket) => {
     }
   });
 
+  function findByUsername(name) {
+    return Array.from(users.entries()).find(([id, n]) => n === name);
+  }
+
   socket.on('call_invite', ({ from, to }) => {
-    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
-    if (targetSocket) {
-      io.to(targetSocket[0]).emit('call_incoming', { from, offer: null });
+    const target = findByUsername(to);
+    if (target) {
+      io.to(target[0]).emit('call_incoming', { from });
     }
   });
 
-  socket.on('call_accepted', ({ from, to }) => {
-    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === from);
-    if (targetSocket) {
-      io.to(targetSocket[0]).emit('call_accepted');
+  socket.on('call_accepted', ({ to }) => {
+    const target = findByUsername(to);
+    if (target) {
+      io.to(target[0]).emit('call_accepted');
     }
   });
 
   socket.on('call_offer', ({ to, offer }) => {
-    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
-    if (targetSocket) {
-      io.to(targetSocket[0]).emit('call_offer', { from: currentUser, offer });
+    const target = findByUsername(to);
+    if (target) {
+      io.to(target[0]).emit('call_offer', { from: currentUser, offer });
     }
   });
 
   socket.on('call_answer', ({ to, answer }) => {
-    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
-    if (targetSocket) {
-      io.to(targetSocket[0]).emit('call_answer', { from: currentUser, answer });
+    const target = findByUsername(to);
+    if (target) {
+      io.to(target[0]).emit('call_answer', { from: currentUser, answer });
     }
   });
 
   socket.on('call_ice', ({ to, candidate }) => {
-    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
-    if (targetSocket) {
-      io.to(targetSocket[0]).emit('call_ice', { from: currentUser, candidate });
+    const target = findByUsername(to);
+    if (target) {
+      io.to(target[0]).emit('call_ice', { from: currentUser, candidate });
     }
   });
 
   socket.on('call_end', ({ to }) => {
-    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
-    if (targetSocket) {
-      io.to(targetSocket[0]).emit('call_end');
-    }
-    if (currentUser) {
-      callsLog.push({ from: currentUser, to, time: Date.now(), duration: 0 });
-      saveCalls();
+    const target = findByUsername(to);
+    if (target) {
+      io.to(target[0]).emit('call_end');
     }
   });
 
   socket.on('call_busy', ({ to }) => {
-    const targetSocket = Array.from(users.entries()).find(([id, name]) => name === to);
-    if (targetSocket) {
-      io.to(targetSocket[0]).emit('call_busy');
+    const target = findByUsername(to);
+    if (target) {
+      io.to(target[0]).emit('call_busy');
     }
   });
 
@@ -951,7 +946,7 @@ io.on('connection', (socket) => {
     if (key === 'global') {
       socket.emit('admin_dialog_content', { title: 'Общий чат', messages: globalHistory });
     } else if (key === 'calls') {
-      socket.emit('admin_dialog_content', { title: '📞 Журнал звонков', messages: callsLog.map(c => ({ from: c.from, text: '→ ' + c.to + ' (' + Math.round((c.duration||0)) + ' сек)', time: c.time })) });
+      socket.emit('admin_dialog_content', { title: '📞 Журнал звонков', messages: callsLog.map(c => ({ from: c.from, text: '→ ' + c.to, time: c.time })) });
     } else {
       const [a, b] = key.split('__');
       socket.emit('admin_dialog_content', { title: a + ' ↔ ' + b, messages: dialogs[key] || [] });
