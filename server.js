@@ -28,9 +28,9 @@ function saveGlobal() {
 
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = 'ars3636';
-
 const users = new Map();
 const knownUsers = new Set();
+const typingUsers = new Set();
 
 function dialogKey(a, b) {
   return [a, b].sort().join('__');
@@ -64,16 +64,23 @@ input:focus { border-color: #4f46e5; }
 .msg { max-width: 78%; padding: 9px 13px; border-radius: 14px; font-size: 14px; word-break: break-word; }
 .msg.own { align-self: flex-end; background: #4f46e5; }
 .msg.other { align-self: flex-start; background: #3d3d3d; }
+.msg.gift { font-size: 40px; text-align: center; padding: 12px 18px; background: #4f46e5; }
+.msg.gift.other { background: #3d3d3d; }
 .msg .author { font-size: 11px; opacity: .7; margin-bottom: 3px; }
 .msg .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
 .system { align-self: center; font-size: 12px; color: #bbb; background: #3d3d3d; padding: 3px 10px; border-radius: 10px; }
 .input-row { display: flex; padding: 10px; background: #0a0a0a; gap: 6px; align-items: center; }
 .input-row input { flex: 1; min-width: 0; }
+.typing { font-size: 12px; color: #aaa; padding: 0 14px 6px; height: 18px; }
 .user-list { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .user-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .user-item:hover { background: #2a2a2a; }
 .user-item .status { font-size: 11px; color: #4ade80; flex-shrink: 0; }
 .user-item .status.off { color: #888; }
+.settings-item { padding: 14px; background: #1f1f1f; border-radius: 12px; margin-bottom: 8px; }
+.gift-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 16px; }
+.gift-btn { font-size: 36px; background: #1f1f1f; border: 2px solid transparent; border-radius: 12px; padding: 10px; cursor: pointer; }
+.gift-btn:hover { border-color: #4f46e5; }
 .hidden { display: none !important; }
 .note { font-size: 12px; color: #888; text-align: center; padding: 8px; }
 </style>
@@ -83,7 +90,8 @@ input:focus { border-color: #4f46e5; }
   <div class="header">
     <h1 id="chatTitle">💬 Общий чат</h1>
     <div class="header-btns">
-      <button class="icon-btn hidden" id="adminBtn" title="Админ-панель">⚙️</button>
+      <button class="icon-btn hidden" id="settingsBtn" title="Настройки">⚙️</button>
+      <button class="icon-btn hidden" id="adminBtn" title="Админ-панель">🔐</button>
       <button class="icon-btn" id="searchBtn" title="Поиск людей">🔍</button>
       <button class="icon-btn hidden" id="backBtn" title="Назад">←</button>
     </div>
@@ -98,7 +106,9 @@ input:focus { border-color: #4f46e5; }
 
   <div class="screen hidden" id="screenChat">
     <div class="messages" id="messages"></div>
+    <div class="typing" id="typingIndicator"></div>
     <div class="input-row">
+      <button class="icon-btn" id="giftBtn" title="Подарки">🎁</button>
       <input type="text" id="msgInput" placeholder="Напиши сообщение..." />
       <button class="btn btn-sm" id="sendBtn">→</button>
     </div>
@@ -111,8 +121,33 @@ input:focus { border-color: #4f46e5; }
     <div class="user-list" id="usersList"></div>
   </div>
 
+  <div class="screen hidden" id="screenSettings">
+    <div class="user-list">
+      <div class="settings-item">
+        <div class="note">Сменить имя</div>
+        <input type="text" id="newNameInput" placeholder="Новое имя" maxlength="20" />
+        <button class="btn btn-sm" id="changeNameBtn" style="margin-top:8px">Сохранить</button>
+      </div>
+      <div class="settings-item">
+        <div class="note">Текущее имя: <span id="currentNameLabel"></span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen hidden" id="screenGifts">
+    <div class="note">Выбери подарок</div>
+    <div class="gift-grid" id="giftGrid">
+      <button class="gift-btn" data-gift="🎂">🎂</button>
+      <button class="gift-btn" data-gift="🎉">🎉</button>
+      <button class="gift-btn" data-gift="❤️">❤️</button>
+      <button class="gift-btn" data-gift="🌹">🌹</button>
+      <button class="gift-btn" data-gift="🍕">🍕</button>
+      <button class="gift-btn" data-gift="🎁">🎁</button>
+    </div>
+  </div>
+
   <div class="screen hidden" id="screenAdmin">
-    <div class="center" id="adminPassScreen" style="justify-content:center">
+    <div class="center" id="adminPassScreen">
       <h2>Админ-вход</h2>
       <input type="password" id="adminPassInput" placeholder="Пароль" />
       <button class="btn" id="adminLoginBtn">Войти</button>
@@ -129,17 +164,19 @@ let myName = localStorage.getItem('username') || '';
 let currentMode = 'global';
 let currentPartner = null;
 let adminAuthed = false;
+let typingTimer = null;
 
 const ADMIN_NAME = 'print';
 const $ = (id) => document.getElementById(id);
 
 function show(screenId) {
-  ['screenLogin','screenChat','screenUsers','screenAdmin'].forEach(id => {
+  ['screenLogin','screenChat','screenUsers','screenSettings','screenGifts','screenAdmin'].forEach(id => {
     $(id).classList.toggle('hidden', id !== screenId);
   });
   $('backBtn').classList.toggle('hidden', screenId === 'screenLogin' || screenId === 'screenChat');
   $('searchBtn').classList.toggle('hidden', screenId !== 'screenChat');
-  $('adminBtn').classList.toggle('hidden', myName !== ADMIN_NAME || screenId === 'screenLogin');
+  $('settingsBtn').classList.toggle('hidden', screenId === 'screenLogin' || screenId === 'screenAdmin');
+  $('adminBtn').classList.toggle('hidden', myName !== ADMIN_NAME || screenId === 'screenLogin' || screenId === 'screenAdmin');
 }
 
 function formatTime(ts) {
@@ -148,7 +185,7 @@ function formatTime(ts) {
 
 function addMessage(msg, own) {
   const el = document.createElement('div');
-  el.className = 'msg ' + (own ? 'own' : 'other');
+  el.className = 'msg ' + (msg.gift ? 'gift ' : '') + (own ? 'own' : 'other');
   if (!own) {
     const a = document.createElement('div');
     a.className = 'author';
@@ -156,7 +193,8 @@ function addMessage(msg, own) {
     el.appendChild(a);
   }
   const t = document.createElement('div');
-  t.textContent = msg.text;
+  t.textContent = msg.gift ? msg.text : msg.text;
+  if (msg.gift) t.style.fontSize = '40px';
   el.appendChild(t);
   const time = document.createElement('div');
   time.className = 'time';
@@ -202,26 +240,80 @@ $('loginBtn').addEventListener('click', () => {
 });
 
 $('sendBtn').addEventListener('click', sendMessage);
-$('msgInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
+$('msgInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendMessage();
+});
+
+$('msgInput').addEventListener('input', () => {
+  if (!myName) return;
+  if (currentMode === 'global') {
+    socket.emit('typing', { user: myName, target: 'global' });
+  } else {
+    socket.emit('typing', { user: myName, target: 'private', partner: currentPartner });
+  }
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => {
+    socket.emit('stop_typing', { user: myName });
+  }, 1500);
+});
 
 function sendMessage() {
   const text = $('msgInput').value.trim();
   if (!text) return;
   if (currentMode === 'global') {
-    socket.emit('global_message', { user: myName, text });
+    socket.emit('global_message', { user: myName, text, gift: false });
   } else {
-    socket.emit('private_message', { a: myName, b: currentPartner, text });
+    socket.emit('private_message', { a: myName, b: currentPartner, text, gift: false });
   }
   $('msgInput').value = '';
+  socket.emit('stop_typing', { user: myName });
 }
+
+$('giftBtn').addEventListener('click', () => {
+  show('screenGifts');
+});
+
+document.querySelectorAll('.gift-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const gift = btn.dataset.gift;
+    if (currentMode === 'global') {
+      socket.emit('global_message', { user: myName, text: gift, gift: true });
+    } else {
+      socket.emit('private_message', { a: myName, b: currentPartner, text: gift, gift: true });
+    }
+    show('screenChat');
+  });
+});
 
 $('searchBtn').addEventListener('click', () => {
   socket.emit('get_users');
   show('screenUsers');
 });
 
+$('settingsBtn').addEventListener('click', () => {
+  $('currentNameLabel').textContent = myName;
+  $('newNameInput').value = myName;
+  show('screenSettings');
+});
+
+$('changeNameBtn').addEventListener('click', () => {
+  const newName = $('newNameInput').value.trim().toLowerCase();
+  if (!newName || newName === myName) return;
+  const oldName = myName;
+  myName = newName;
+  localStorage.setItem('username', myName);
+  socket.emit('change_name', { oldName, newName });
+  $('currentNameLabel').textContent = myName;
+  alert('Имя изменено на ' + myName);
+  show('screenChat');
+});
+
 $('backBtn').addEventListener('click', () => {
-  joinGlobal();
+  if (!$('screenSettings').classList.contains('hidden') || !$('screenGifts').classList.contains('hidden')) {
+    joinGlobal();
+  } else {
+    joinGlobal();
+  }
 });
 
 $('userSearchInput').addEventListener('input', (e) => {
@@ -266,12 +358,12 @@ socket.on('global_message', (m) => {
 
 socket.on('private_history', (list) => {
   $('messages').innerHTML = '';
-  list.forEach(m => addMessage({ user: m.from, text: m.text, time: m.time }, m.from === myName));
+  list.forEach(m => addMessage({ user: m.from, text: m.text, time: m.time, gift: m.gift }, m.from === myName));
 });
 
 socket.on('private_message', (m) => {
   if (currentMode === 'private') {
-    addMessage({ user: m.from, text: m.text, time: m.time }, m.from === myName);
+    addMessage({ user: m.from, text: m.text, time: m.time, gift: m.gift }, m.from === myName);
   }
 });
 
@@ -286,6 +378,19 @@ socket.on('users_list', (list) => {
     div.addEventListener('click', () => openPrivate(u.name));
     el.appendChild(div);
   });
+});
+
+socket.on('typing', ({ user, target }) => {
+  if (user === myName) return;
+  if (currentMode === 'global' && target === 'global') {
+    $('typingIndicator').textContent = user + ' печатает...';
+  } else if (currentMode === 'private') {
+    $('typingIndicator').textContent = 'печатает...';
+  }
+});
+
+socket.on('stop_typing', () => {
+  $('typingIndicator').textContent = '';
 });
 
 socket.on('admin_ok', () => {
@@ -378,15 +483,24 @@ io.on('connection', (socket) => {
     socket.join('user:' + name);
   });
 
+  socket.on('change_name', ({ oldName, newName }) => {
+    if (!oldName || !newName) return;
+    knownUsers.add(newName);
+    currentUser = newName;
+    users.set(socket.id, newName);
+    socket.leave('user:' + oldName);
+    socket.join('user:' + newName);
+  });
+
   socket.on('join_global', (name) => {
     currentUser = name;
     socket.join('global');
     socket.emit('global_history', globalHistory);
   });
 
-  socket.on('global_message', ({ user, text }) => {
+  socket.on('global_message', ({ user, text, gift }) => {
     if (!user || !text || !text.trim()) return;
-    const msg = { user, text: text.trim().slice(0, 2000), time: Date.now() };
+    const msg = { user, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift };
     globalHistory.push(msg);
     if (globalHistory.length > 200) globalHistory.shift();
     saveGlobal();
@@ -399,15 +513,30 @@ io.on('connection', (socket) => {
     socket.emit('private_history', dialogs[key] || []);
   });
 
-  socket.on('private_message', ({ a, b, text }) => {
+  socket.on('private_message', ({ a, b, text, gift }) => {
     if (!a || !b || !text || !text.trim()) return;
     const key = dialogKey(a, b);
     if (!dialogs[key]) dialogs[key] = [];
-    const msg = { from: a, text: text.trim().slice(0, 2000), time: Date.now() };
+    const msg = { from: a, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift };
     dialogs[key].push(msg);
     if (dialogs[key].length > 500) dialogs[key].shift();
     saveData();
     io.to('private:' + key).emit('private_message', msg);
+  });
+
+  socket.on('typing', ({ user, target, partner }) => {
+    if (!user) return;
+    if (target === 'global') {
+      socket.to('global').emit('typing', { user, target: 'global' });
+    } else if (target === 'private' && partner) {
+      const key = dialogKey(user, partner);
+      socket.to('private:' + key).emit('typing', { user, target: 'private' });
+    }
+  });
+
+  socket.on('stop_typing', () => {
+    socket.emit('stop_typing');
+    io.emit('stop_typing');
   });
 
   socket.on('get_users', () => {
