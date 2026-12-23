@@ -53,13 +53,13 @@ body.dark .msg.other { background: #3d3d3d; color: #e5e5f0; box-shadow: 0 1px 2p
 .msg img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; cursor: pointer; }
 .system { align-self: center; font-size: 12px; color: #888; background: #e5e5ea; padding: 3px 10px; border-radius: 10px; }
 body.dark .system { color: #bbb; background: #3d3d3d; }
-.input-row { display: flex; padding: 12px; background: #fff; border-top: 1px solid #eee; gap: 8px; align-items: center; transition: background .3s, border-color .3s; }
+.input-row { display: flex; padding: 12px; background: #fff; border-top: 1px solid #eee; gap: 6px; align-items: center; transition: background .3s, border-color .3s; overflow: hidden; }
 body.dark .input-row { background: #0a0a0a; border-top-color: #2b2b2b; }
-.input-row input[type="text"] { flex: 1; border: 1px solid #ddd; border-radius: 20px; padding: 10px 16px; font-size: 14px; outline: none; background: #fff; color: #111; }
+.input-row input[type="text"] { flex: 1; min-width: 0; border: 1px solid #ddd; border-radius: 20px; padding: 10px 14px; font-size: 14px; outline: none; background: #fff; color: #111; }
 body.dark .input-row input[type="text"] { background: #1f1f1f; border-color: #333; color: #e5e5f0; }
-.attach-btn { background: none; border: none; font-size: 22px; cursor: pointer; color: #4f46e5; padding: 4px; }
+.attach-btn { flex-shrink: 0; background: none; border: none; font-size: 20px; cursor: pointer; color: #4f46e5; padding: 4px; width: 34px; }
 body.dark .attach-btn { color: #a5a5ff; }
-#sendBtn { background: #4f46e5; color: #fff; border: none; border-radius: 20px; padding: 10px 20px; font-size: 14px; cursor: pointer; font-weight: 600; }
+#sendBtn { flex-shrink: 0; background: #4f46e5; color: #fff; border: none; border-radius: 20px; padding: 10px 14px; font-size: 14px; cursor: pointer; font-weight: 600; min-width: 42px; }
 .login { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; justify-content: center; align-items: center; }
 .login .box { background: #fff; padding: 24px; border-radius: 16px; width: 90%; max-width: 320px; }
 body.dark .login .box { background: #1a1a1a; }
