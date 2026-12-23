@@ -1,10 +1,26 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
+const fs = require('fs');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
+
+const HISTORY_FILE = __dirname + '/history.json';
+let history = [];
+try {
+  if (fs.existsSync(HISTORY_FILE)) {
+    history = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
+  }
+} catch (e) {
+  history = [];
+}
+function saveHistory() {
+  try {
+    fs.writeFileSync(HISTORY_FILE, JSON.stringify(history.slice(-100)));
+  } catch (e) {}
+}
 
 app.get('/', (req, res) => {
   res.send(`<!DOCTYPE html>
@@ -43,7 +59,7 @@ body.dark .input-row { background: #0a0a0a; border-top-color: #2b2b2b; }
 body.dark .input-row input[type="text"] { background: #1f1f1f; border-color: #333; color: #e5e5f0; }
 .attach-btn { background: none; border: none; font-size: 22px; cursor: pointer; color: #4f46e5; padding: 4px; }
 body.dark .attach-btn { color: #a5a5ff; }
-.input-row button[type="submit"], #sendBtn { background: #4f46e5; color: #fff; border: none; border-radius: 20px; padding: 10px 20px; font-size: 14px; cursor: pointer; font-weight: 600; }
+#sendBtn { background: #4f46e5; color: #fff; border: none; border-radius: 20px; padding: 10px 20px; font-size: 14px; cursor: pointer; font-weight: 600; }
 .login { position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; justify-content: center; align-items: center; }
 .login .box { background: #fff; padding: 24px; border-radius: 16px; width: 90%; max-width: 320px; }
 body.dark .login .box { background: #1a1a1a; }
@@ -210,7 +226,6 @@ app.get('/manifest.json', (req, res) => {
 });
 
 const users = new Map();
-const history = [];
 
 io.on('connection', (socket) => {
   socket.on('join', (username) => {
@@ -233,6 +248,7 @@ io.on('connection', (socket) => {
     const msg = { user: username, text: text.trim().slice(0, 2000), time: Date.now() };
     history.push(msg);
     if (history.length > 100) history.shift();
+    saveHistory();
     io.emit('message', msg);
   });
 
@@ -242,6 +258,7 @@ io.on('connection', (socket) => {
     const msg = { user: username, image: dataUrl, time: Date.now() };
     history.push(msg);
     if (history.length > 100) history.shift();
+    saveHistory();
     io.emit('image', msg);
   });
 
