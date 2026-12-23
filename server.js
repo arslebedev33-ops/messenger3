@@ -124,6 +124,13 @@ socket.on('users', (users) => {
   const names = users.filter(Boolean);
   $('online').textContent = names.length ? names.join(', ') + ' · ' + names.length : '0 онлайн';
 });
+socket.on('disconnect', () => addSystem('Соединение потеряно, переподключаемся...'));
+socket.on('connect', () => {
+  if (myName) {
+    socket.emit('join', myName);
+    addSystem('Соединение восстановлено');
+  }
+});
 </script>
 <script>
 if ('serviceWorker' in navigator) {
