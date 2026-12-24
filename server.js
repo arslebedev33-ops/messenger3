@@ -36,6 +36,15 @@ function saveCalls() {
   try { fs.writeFileSync(__dirname + '/calls.json', JSON.stringify(callsLog.slice(-500))); } catch (e) {}
 }
 
+const CHANNELS_FILE = __dirname + '/channels.json';
+let channels = {};
+try {
+  if (fs.existsSync(CHANNELS_FILE)) channels = JSON.parse(fs.readFileSync(CHANNELS_FILE, 'utf8'));
+} catch (e) { channels = {}; }
+function saveChannels() {
+  try { fs.writeFileSync(CHANNELS_FILE, JSON.stringify(channels)); } catch (e) {}
+}
+
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
 const users = new Map();
@@ -105,6 +114,11 @@ input:focus { border-color: #4f46e5; }
 .call-btn.accept { background: #4ade80; color: #fff; }
 .call-btn.decline { background: #ef4444; color: #fff; }
 .call-btns { display: flex; gap: 40px; }
+.tabs { display: flex; padding: 0 14px; gap: 6px; }
+.tab { flex: 1; padding: 10px; background: #1f1f1f; border: none; color: #aaa; border-radius: 10px; cursor: pointer; font-size: 14px; }
+.tab.active { background: #4f46e5; color: #fff; }
+.channel-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.channel-item:hover { background: #2a2a2a; }
 .hidden { display: none !important; }
 .note { font-size: 12px; color: #888; text-align: center; padding: 8px; }
 </style>
@@ -116,7 +130,7 @@ input:focus { border-color: #4f46e5; }
     <div class="header-btns">
       <button class="icon-btn hidden" id="settingsBtn" title="Настройки">⚙️</button>
       <button class="icon-btn hidden" id="adminBtn" title="Админ-панель">🔐</button>
-      <button class="icon-btn" id="searchBtn" title="Поиск людей">🔍</button>
+      <button class="icon-btn" id="searchBtn" title="Поиск">🔍</button>
       <button class="icon-btn hidden" id="backBtn" title="Назад">←</button>
     </div>
   </div>
@@ -147,10 +161,20 @@ input:focus { border-color: #4f46e5; }
   </div>
 
   <div class="screen hidden" id="screenUsers">
+    <div class="tabs">
+      <button class="tab active" id="tabUsers">👤 Люди</button>
+      <button class="tab" id="tabChannels">📢 Каналы</button>
+    </div>
     <div style="padding:14px">
       <input type="text" id="userSearchInput" placeholder="Поиск по имени..." />
     </div>
     <div class="user-list" id="usersList"></div>
+    <div class="user-list hidden" id="channelsList">
+      <div style="padding:0 16px 12px">
+        <input type="text" id="newChannelInput" placeholder="Название нового канала" maxlength="30" />
+        <button class="btn btn-sm" id="createChannelBtn" style="margin-top:8px">+ Создать канал</button>
+      </div>
+    </div>
   </div>
 
   <div class="screen hidden" id="screenSettings">
@@ -208,6 +232,7 @@ const socket = io();
 let myName = localStorage.getItem('username') || '';
 let currentMode = 'global';
 let currentPartner = null;
+let currentChannel = null;
 let adminAuthed = false;
 let typingTimer = null;
 
@@ -281,7 +306,7 @@ function addMessage(msg, own) {
     del.className = 'del-btn';
     del.textContent = '🗑️';
     del.addEventListener('click', () => {
-      socket.emit('delete_message', { id: msg.id, mode: currentMode, key: currentMode === 'global' ? 'global' : dialogKey(myName, currentPartner) });
+      socket.emit('delete_message', { id: msg.id, mode: currentMode, key: currentMode === 'global' ? 'global' : (currentMode === 'channel' ? 'channel:' + currentChannel : dialogKey(myName, currentPartner)) });
     });
     el.appendChild(del);
   }
@@ -301,6 +326,7 @@ function addSystem(text) {
 function joinGlobal() {
   currentMode = 'global';
   currentPartner = null;
+  currentChannel = null;
   $('chatTitle').textContent = '💬 Общий чат';
   $('messages').innerHTML = '';
   socket.emit('join_global', myName);
@@ -310,9 +336,20 @@ function joinGlobal() {
 function openPrivate(partner) {
   currentMode = 'private';
   currentPartner = partner;
+  currentChannel = null;
   $('chatTitle').textContent = '💬 ' + partner;
   $('messages').innerHTML = '';
   socket.emit('open_private', { a: myName, b: partner });
+  show('screenChat');
+}
+
+function openChannel(channelName) {
+  currentMode = 'channel';
+  currentChannel = channelName;
+  currentPartner = null;
+  $('chatTitle').textContent = '📢 ' + channelName;
+  $('messages').innerHTML = '';
+  socket.emit('open_channel', channelName);
   show('screenChat');
 }
 
@@ -334,8 +371,10 @@ $('msgInput').addEventListener('input', () => {
   if (!myName) return;
   if (currentMode === 'global') {
     socket.emit('typing', { user: myName, target: 'global' });
-  } else {
+  } else if (currentMode === 'private') {
     socket.emit('typing', { user: myName, target: 'private', partner: currentPartner });
+  } else if (currentMode === 'channel') {
+    socket.emit('typing', { user: myName, target: 'channel', channel: currentChannel });
   }
   clearTimeout(typingTimer);
   typingTimer = setTimeout(() => {
@@ -348,8 +387,10 @@ function sendMessage() {
   if (!text) return;
   if (currentMode === 'global') {
     socket.emit('global_message', { user: myName, text, gift: false });
-  } else {
+  } else if (currentMode === 'private') {
     socket.emit('private_message', { a: myName, b: currentPartner, text, gift: false });
+  } else if (currentMode === 'channel') {
+    socket.emit('channel_message', { channel: currentChannel, user: myName, text, gift: false });
   }
   $('msgInput').value = '';
   socket.emit('stop_typing', { user: myName });
@@ -375,8 +416,10 @@ document.querySelectorAll('.gift-btn').forEach(btn => {
     const gift = btn.dataset.gift;
     if (currentMode === 'global') {
       socket.emit('global_message', { user: myName, text: gift, gift: true });
-    } else {
+    } else if (currentMode === 'private') {
       socket.emit('private_message', { a: myName, b: currentPartner, text: gift, gift: true });
+    } else if (currentMode === 'channel') {
+      socket.emit('channel_message', { channel: currentChannel, user: myName, text: gift, gift: true });
     }
     show('screenChat');
   });
@@ -395,8 +438,10 @@ $('fileInput').addEventListener('change', (e) => {
   reader.onload = () => {
     if (currentMode === 'global') {
       socket.emit('global_image', { user: myName, image: reader.result });
-    } else {
+    } else if (currentMode === 'private') {
       socket.emit('private_image', { a: myName, b: currentPartner, image: reader.result });
+    } else if (currentMode === 'channel') {
+      socket.emit('channel_image', { channel: currentChannel, user: myName, image: reader.result });
     }
     e.target.value = '';
   };
@@ -421,7 +466,32 @@ $('declineCallBtn').addEventListener('click', () => {
 
 $('searchBtn').addEventListener('click', () => {
   socket.emit('get_users');
+  socket.emit('get_channels');
   show('screenUsers');
+});
+
+$('tabUsers').addEventListener('click', () => {
+  $('tabUsers').classList.add('active');
+  $('tabChannels').classList.remove('active');
+  $('usersList').classList.remove('hidden');
+  $('channelsList').classList.add('hidden');
+  $('userSearchInput').placeholder = 'Поиск по имени...';
+});
+
+$('tabChannels').addEventListener('click', () => {
+  $('tabChannels').classList.add('active');
+  $('tabUsers').classList.remove('active');
+  $('channelsList').classList.remove('hidden');
+  $('usersList').classList.add('hidden');
+  $('userSearchInput').placeholder = 'Поиск по каналам...';
+});
+
+$('createChannelBtn').addEventListener('click', () => {
+  const name = $('newChannelInput').value.trim().toLowerCase();
+  if (!name) return;
+  socket.emit('create_channel', name);
+  $('newChannelInput').value = '';
+  openChannel(name);
 });
 
 $('settingsBtn').addEventListener('click', () => {
@@ -459,9 +529,15 @@ $('backBtn').addEventListener('click', () => {
 
 $('userSearchInput').addEventListener('input', (e) => {
   const q = e.target.value.toLowerCase();
-  document.querySelectorAll('.user-item').forEach(el => {
-    el.style.display = el.dataset.name.includes(q) ? '' : 'none';
-  });
+  if ($('tabChannels').classList.contains('active')) {
+    document.querySelectorAll('.channel-item').forEach(el => {
+      el.style.display = el.dataset.name.includes(q) ? '' : 'none';
+    });
+  } else {
+    document.querySelectorAll('.user-item').forEach(el => {
+      el.style.display = el.dataset.name.includes(q) ? '' : 'none';
+    });
+  }
 });
 
 $('adminBtn').addEventListener('click', () => {
@@ -496,6 +572,7 @@ function createPeerConnection(partner) {
     const audio = new Audio();
     audio.srcObject = event.streams[0];
     audio.play();
+    $('callStatus').textContent = 'Разговор идёт';
   };
   pc.onicecandidate = (event) => {
     if (event.candidate) {
@@ -640,6 +717,25 @@ socket.on('private_message', (m) => {
   }
 });
 
+socket.on('channel_history', ({ channel, messages }) => {
+  if (currentMode === 'channel' && currentChannel === channel) {
+    $('messages').innerHTML = '';
+    messages.forEach(m => addMessage(m, m.user === myName));
+  }
+});
+
+socket.on('channel_message', (m) => {
+  if (currentMode === 'channel' && currentChannel === m.channel) {
+    addMessage(m, m.user === myName);
+  }
+});
+
+socket.on('channel_image', (m) => {
+  if (currentMode === 'channel' && currentChannel === m.channel) {
+    addMessage(m, m.user === myName);
+  }
+});
+
 socket.on('users_list', (list) => {
   const el = $('usersList');
   el.innerHTML = '';
@@ -653,12 +749,34 @@ socket.on('users_list', (list) => {
   });
 });
 
+socket.on('channels_list', (list) => {
+  const el = $('channelsList');
+  el.innerHTML = '<div style="padding:0 16px 12px"><input type="text" id="newChannelInput" placeholder="Название нового канала" maxlength="30" /><button class="btn btn-sm" id="createChannelBtn" style="margin-top:8px">+ Создать канал</button></div>';
+  $('createChannelBtn').addEventListener('click', () => {
+    const name = $('newChannelInput').value.trim().toLowerCase();
+    if (!name) return;
+    socket.emit('create_channel', name);
+    $('newChannelInput').value = '';
+    openChannel(name);
+  });
+  list.forEach(ch => {
+    const div = document.createElement('div');
+    div.className = 'channel-item';
+    div.dataset.name = ch.name;
+    div.textContent = '📢 ' + ch.name;
+    div.addEventListener('click', () => openChannel(ch.name));
+    el.appendChild(div);
+  });
+});
+
 socket.on('typing', ({ user, target }) => {
   if (user === myName) return;
   if (currentMode === 'global' && target === 'global') {
     $('typingIndicator').textContent = user + ' печатает...';
   } else if (currentMode === 'private') {
     $('typingIndicator').textContent = 'печатает...';
+  } else if (currentMode === 'channel') {
+    $('typingIndicator').textContent = user + ' печатает...';
   }
 });
 
@@ -827,13 +945,56 @@ io.on('connection', (socket) => {
     io.to('private:' + key).emit('private_message', msg);
   });
 
-  socket.on('typing', ({ user, target, partner }) => {
+  socket.on('create_channel', (name) => {
+    if (!name) return;
+    if (!channels[name]) channels[name] = [];
+    saveChannels();
+    socket.join('channel:' + name);
+    socket.emit('channel_history', { channel: name, messages: channels[name] });
+    io.emit('channels_list', Object.keys(channels).map(n => ({ name: n })));
+  });
+
+  socket.on('open_channel', (name) => {
+    if (!channels[name]) channels[name] = [];
+    socket.join('channel:' + name);
+    socket.emit('channel_history', { channel: name, messages: channels[name] });
+  });
+
+  socket.on('channel_message', ({ channel, user, text, gift }) => {
+    if (!channel || !user || !text || !text.trim()) return;
+    if (!channels[channel]) channels[channel] = [];
+    const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const msg = { id, channel, user, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift };
+    channels[channel].push(msg);
+    if (channels[channel].length > 500) channels[channel].shift();
+    saveChannels();
+    io.to('channel:' + channel).emit('channel_message', msg);
+  });
+
+  socket.on('channel_image', ({ channel, user, image }) => {
+    if (!channel || !user || !image || !image.startsWith('data:image/')) return;
+    if (!channels[channel]) channels[channel] = [];
+    const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const msg = { id, channel, user, image, time: Date.now() };
+    channels[channel].push(msg);
+    if (channels[channel].length > 200) channels[channel].shift();
+    saveChannels();
+    io.to('channel:' + channel).emit('channel_image', msg);
+  });
+
+  socket.on('get_channels', () => {
+    socket.emit('channels_list', Object.keys(channels).map(n => ({ name: n })));
+  });
+
+  socket.on('typing', ({ user, target, partner, channel }) => {
     if (!user) return;
     if (target === 'global') {
       socket.to('global').emit('typing', { user, target: 'global' });
     } else if (target === 'private' && partner) {
       const key = dialogKey(user, partner);
       socket.to('private:' + key).emit('typing', { user, target: 'private' });
+    } else if (target === 'channel' && channel) {
+      socket.to('channel:' + channel).emit('typing', { user, target: 'channel' });
     }
   });
 
@@ -859,6 +1020,16 @@ io.on('connection', (socket) => {
         globalHistory.splice(idx, 1);
         saveGlobal();
         io.to('global').emit('message_deleted', { id });
+      }
+    } else if (mode === 'channel' && key) {
+      const channelName = key.replace('channel:', '');
+      if (channels[channelName]) {
+        const idx = channels[channelName].findIndex(m => m.id === id);
+        if (idx !== -1) {
+          channels[channelName].splice(idx, 1);
+          saveChannels();
+          io.to('channel:' + channelName).emit('message_deleted', { id });
+        }
       }
     } else if (key) {
       if (dialogs[key]) {
@@ -933,6 +1104,9 @@ io.on('connection', (socket) => {
       const [a, b] = key.split('__');
       list.push({ key, title: a + ' ↔ ' + b, count: dialogs[key].length });
     });
+    Object.keys(channels).forEach(name => {
+      list.push({ key: 'channel:' + name, title: '📢 ' + name, count: channels[name].length });
+    });
     list.push({ key: 'calls', title: '📞 Журнал звонков', count: callsLog.length });
     socket.emit('admin_dialogs', list);
   });
@@ -942,6 +1116,9 @@ io.on('connection', (socket) => {
       socket.emit('admin_dialog_content', { title: 'Общий чат', messages: globalHistory });
     } else if (key === 'calls') {
       socket.emit('admin_dialog_content', { title: '📞 Журнал звонков', messages: callsLog.map(c => ({ from: c.from, text: '→ ' + c.to, time: c.time })) });
+    } else if (key.startsWith('channel:')) {
+      const channelName = key.replace('channel:', '');
+      socket.emit('admin_dialog_content', { title: '📢 ' + channelName, messages: channels[channelName] || [] });
     } else {
       const [a, b] = key.split('__');
       socket.emit('admin_dialog_content', { title: a + ' ↔ ' + b, messages: dialogs[key] || [] });
