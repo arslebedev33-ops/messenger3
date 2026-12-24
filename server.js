@@ -18,8 +18,8 @@ let channels = {};
 let profiles = {};
 let lastSeen = {};
 let coins = {};
-let nftOwners = {}; // { nftId: { name: [numbers] } }
-let nftCounter = {}; // { nftId: lastIssued }
+let nftOwners = {};
+let nftCounter = {};
 
 async function loadAll() {
   try {
@@ -104,109 +104,111 @@ app.get('/', (req, res) => {
 <link rel="manifest" href="/manifest.json">
 <title>Mini Messenger</title>
 <style>
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a1a; color: #fff; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
-.card { background: #121212; border-radius: 16px; width: 100%; max-width: 480px; height: 90vh; max-height: 700px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden; position: relative; }
-.header { padding: 14px 18px; background: #4f46e5; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.header h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f0f1a; color: #fff; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
+.card { background: #17172a; border-radius: 22px; width: 100%; max-width: 480px; height: 90vh; max-height: 720px; display: flex; flex-direction: column; box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.05); overflow: hidden; position: relative; }
+.header { padding: 16px 18px; background: linear-gradient(135deg, #6366f1, #8b5cf6, #ec4899); display: flex; justify-content: space-between; align-items: center; gap: 8px; box-shadow: 0 6px 20px rgba(99,102,241,.4); }
+.header h1 { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .2px; }
 .header-btns { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
-.coin-badge { background: rgba(255,255,255,.15); border-radius: 10px; padding: 4px 8px; font-size: 12px; font-weight: 600; }
-.icon-btn { background: rgba(255,255,255,.15); border: none; color: #fff; border-radius: 10px; width: 28px; height: 28px; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; }
-.icon-btn:hover { background: rgba(255,255,255,.28); }
+.coin-badge { background: rgba(255,255,255,.22); backdrop-filter: blur(8px); border-radius: 12px; padding: 5px 10px; font-size: 12px; font-weight: 700; }
+.icon-btn { background: rgba(255,255,255,.2); border: none; color: #fff; border-radius: 12px; width: 32px; height: 32px; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; transition: transform .15s, background .15s; }
+.icon-btn:hover { background: rgba(255,255,255,.32); }
+.icon-btn:active { transform: scale(.92); }
 .screen { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-.center { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; gap: 12px; }
-input[type="text"], input[type="password"] { width: 100%; padding: 12px 16px; border: 1px solid #333; border-radius: 12px; background: #1f1f1f; color: #fff; font-size: 15px; outline: none; }
-input:focus { border-color: #4f46e5; }
-.btn { background: #4f46e5; color: #fff; border: none; border-radius: 12px; padding: 12px 20px; font-size: 15px; cursor: pointer; font-weight: 600; width: 100%; }
-.btn:hover { background: #4338ca; }
-.btn-sm { width: auto; padding: 8px 14px; font-size: 14px; }
-.messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: #2b2b2b; }
-.msg-row { display: flex; gap: 8px; align-items: flex-end; }
+.center { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 24px; gap: 14px; }
+input[type="text"], input[type="password"] { width: 100%; padding: 13px 16px; border: 1.5px solid #2c2c45; border-radius: 14px; background: #1e1e34; color: #fff; font-size: 15px; outline: none; transition: border-color .2s; }
+input:focus { border-color: #8b5cf6; }
+.btn { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; border: none; border-radius: 14px; padding: 13px 20px; font-size: 15px; cursor: pointer; font-weight: 700; width: 100%; transition: transform .15s, box-shadow .15s; box-shadow: 0 6px 18px rgba(99,102,241,.35); }
+.btn:active { transform: scale(.97); }
+.btn-sm { width: auto; padding: 9px 16px; font-size: 14px; }
+.messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; background: #1d1d33; }
+.msg-row { display: flex; gap: 8px; align-items: flex-end; animation: slideUp .25s ease-out; }
 .msg-row.own { flex-direction: row-reverse; }
-.msg-avatar { width: 30px; height: 30px; border-radius: 50%; background: #3d3d3d; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; overflow: hidden; }
+@keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+.msg-avatar { width: 32px; height: 32px; border-radius: 50%; background: #2c2c45; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; overflow: hidden; box-shadow: 0 0 0 2px rgba(139,92,246,.5); }
 .msg-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
-.msg-bubble { max-width: 72%; padding: 9px 13px; border-radius: 14px; font-size: 14px; word-break: break-word; position: relative; }
-.msg-row.own .msg-bubble { background: #4f46e5; }
-.msg-row.other .msg-bubble { background: #3d3d3d; }
-.msg-bubble.gift { background: linear-gradient(135deg, #f59e0b, #ef4444); padding: 14px 18px; text-align: center; animation: popIn .4s; }
+.msg-bubble { max-width: 72%; padding: 10px 14px; border-radius: 18px; font-size: 14px; word-break: break-word; position: relative; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.msg-row.own .msg-bubble { background: linear-gradient(135deg, #6366f1, #8b5cf6); border-bottom-right-radius: 6px; }
+.msg-row.other .msg-bubble { background: #2a2a45; border-bottom-left-radius: 6px; }
+.msg-bubble.gift { background: linear-gradient(135deg, #f59e0b, #ef4444); padding: 16px 20px; text-align: center; animation: popIn .45s cubic-bezier(.34,1.56,.64,1); }
 .msg-bubble.gift.rarity-rare { background: linear-gradient(135deg, #3b82f6, #8b5cf6); }
 .msg-bubble.gift.rarity-epic { background: linear-gradient(135deg, #a855f7, #ec4899); }
 .msg-bubble.gift.rarity-legendary { background: linear-gradient(135deg, #f59e0b, #ef4444, #a855f7); }
-.msg-bubble.nft { background: linear-gradient(135deg, #1e293b, #4f46e5); border: 2px solid #fbbf24; animation: nftGlow 2s infinite alternate, popIn .4s; }
+.msg-bubble.nft { background: linear-gradient(135deg, #1e293b, #4f46e5); border: 2px solid #fbbf24; animation: nftGlow 2s infinite alternate, popIn .45s cubic-bezier(.34,1.56,.64,1); }
 .msg-bubble.nft.rarity-rare { border-color: #3b82f6; background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
 .msg-bubble.nft.rarity-epic { border-color: #c084fc; background: linear-gradient(135deg, #3b0764, #a855f7); }
 .msg-bubble.nft.rarity-legendary { border-color: #fbbf24; background: linear-gradient(135deg, #7c2d12, #ef4444, #a855f7); }
-.msg-bubble .gift-emoji { font-size: 44px; }
-.msg-bubble .gift-name { font-size: 14px; font-weight: 700; margin-top: 4px; }
-.msg-bubble .gift-price { font-size: 12px; opacity: .85; }
-.msg-bubble .nft-number { font-size: 16px; font-weight: 800; color: #fbbf24; margin-top: 4px; }
-@keyframes popIn {
-  0% { transform: scale(0.3) translateY(40px); opacity: 0; }
-  70% { transform: scale(1.1) translateY(-5px); opacity: 1; }
-  100% { transform: scale(1) translateY(0); opacity: 1; }
-}
-@keyframes nftGlow {
-  from { box-shadow: 0 0 8px #fbbf24; }
-  to { box-shadow: 0 0 20px #fbbf24; }
-}
-.msg-bubble img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; cursor: pointer; }
-.msg-bubble .author { font-size: 11px; opacity: .7; margin-bottom: 3px; }
-.msg-bubble .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
-.msg-bubble .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.5); border: none; color: #ff6b6b; border-radius: 6px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
-.system { align-self: center; font-size: 12px; color: #bbb; background: #3d3d3d; padding: 3px 10px; border-radius: 10px; }
-.input-row { display: flex; padding: 8px 6px; background: #0a0a0a; gap: 4px; align-items: center; }
-.input-row input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 14px; }
-.typing { font-size: 12px; color: #aaa; padding: 0 14px 6px; height: 18px; }
-.user-list { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
-.user-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.user-item:hover { background: #2a2a2a; }
-.user-left { display: flex; gap: 10px; align-items: center; }
-.user-avatar { width: 36px; height: 36px; border-radius: 50%; background: #3d3d3d; display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; overflow: hidden; }
+.msg-bubble .gift-emoji { font-size: 48px; filter: drop-shadow(0 4px 8px rgba(0,0,0,.4)); }
+.msg-bubble .gift-name { font-size: 14px; font-weight: 800; margin-top: 4px; }
+.msg-bubble .gift-price { font-size: 12px; opacity: .9; margin-top: 2px; }
+.msg-bubble .nft-number { font-size: 16px; font-weight: 900; color: #fbbf24; margin-top: 4px; text-shadow: 0 2px 6px rgba(0,0,0,.4); }
+@keyframes popIn { 0% { transform: scale(.3) translateY(40px); opacity: 0; } 70% { transform: scale(1.1) translateY(-6px); opacity: 1; } 100% { transform: scale(1) translateY(0); opacity: 1; } }
+@keyframes nftGlow { from { box-shadow: 0 0 10px #fbbf24; } to { box-shadow: 0 0 26px #fbbf24; } }
+.msg-bubble img { max-width: 100%; border-radius: 10px; display: block; margin-top: 4px; cursor: pointer; }
+.msg-bubble .author { font-size: 11px; opacity: .75; margin-bottom: 4px; font-weight: 600; }
+.msg-bubble .time { font-size: 10px; opacity: .65; margin-top: 5px; text-align: right; }
+.msg-bubble .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.55); border: none; color: #ff6b6b; border-radius: 8px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
+.system { align-self: center; font-size: 12px; color: #aaa; background: #2a2a45; padding: 4px 12px; border-radius: 12px; animation: slideUp .25s; }
+.input-row { display: flex; padding: 10px 8px; background: #17172a; gap: 6px; align-items: center; border-top: 1px solid #252540; }
+.input-row input { flex: 1; min-width: 0; padding: 11px 14px; font-size: 14px; border-radius: 20px; }
+.typing { font-size: 12px; color: #aaa; padding: 0 16px 6px; height: 18px; }
+.user-list { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.user-item { padding: 14px; background: #1e1e34; border-radius: 16px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; box-shadow: 0 3px 10px rgba(0,0,0,.25); transition: transform .15s, background .15s; }
+.user-item:hover { background: #252540; }
+.user-item:active { transform: scale(.98); }
+.user-left { display: flex; gap: 12px; align-items: center; }
+.user-avatar { width: 42px; height: 42px; border-radius: 50%; background: #2c2c45; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; overflow: hidden; box-shadow: 0 0 0 2px rgba(139,92,246,.5); }
 .user-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.user-status-text { font-size: 11px; color: #888; }
-.user-item .status { font-size: 11px; color: #4ade80; flex-shrink: 0; }
-.user-item .status.off { color: #888; }
-.settings-item { padding: 14px; background: #1f1f1f; border-radius: 12px; margin-bottom: 8px; }
-.gift-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 16px; }
-.gift-btn { font-size: 36px; background: #1f1f1f; border: 2px solid transparent; border-radius: 14px; padding: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.user-status-text { font-size: 11px; color: #999; margin-top: 2px; }
+.user-item .status { font-size: 11px; color: #4ade80; flex-shrink: 0; font-weight: 600; }
+.user-item .status.off { color: #777; }
+.settings-item { padding: 16px; background: #1e1e34; border-radius: 16px; margin-bottom: 10px; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
+.gift-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 16px; }
+.gift-btn { font-size: 38px; background: #1e1e34; border: 2px solid transparent; border-radius: 18px; padding: 14px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 5px; box-shadow: 0 4px 12px rgba(0,0,0,.3); transition: transform .15s, border-color .15s; }
 .gift-btn:hover { border-color: #f59e0b; }
-.gift-btn .g-name { font-size: 12px; font-weight: 600; }
+.gift-btn:active { transform: scale(.95); }
+.gift-btn .g-name { font-size: 12px; font-weight: 700; }
 .gift-btn .g-price { font-size: 11px; color: #fbbf24; }
 .gift-btn.nft-card { border: 2px solid #fbbf24; background: linear-gradient(135deg, #1e293b, #4f46e5); }
 .gift-btn.nft-card.rarity-rare { border-color: #3b82f6; }
 .gift-btn.nft-card.rarity-epic { border-color: #c084fc; }
 .gift-btn.nft-card.rarity-legendary { border-color: #fbbf24; background: linear-gradient(135deg, #7c2d12, #ef4444, #a855f7); }
-.tabs-gifts { display: flex; padding: 0 16px; gap: 6px; margin-top: 8px; }
-.tabs-gifts button { flex: 1; padding: 8px; background: #1f1f1f; border: none; color: #aaa; border-radius: 10px; cursor: pointer; }
-.tabs-gifts button.active { background: #4f46e5; color: #fff; }
-.emoji-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 8px 14px; background: #0a0a0a; }
-.emoji-btn { font-size: 24px; background: none; border: none; cursor: pointer; padding: 4px; border-radius: 6px; }
-.emoji-btn:hover { background: #1f1f1f; }
-.avatar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 8px; }
-.avatar-btn { font-size: 26px; background: #1f1f1f; border: 2px solid transparent; border-radius: 10px; padding: 6px; cursor: pointer; }
-.avatar-btn:hover { border-color: #4f46e5; }
-.call-overlay { position: absolute; inset: 0; background: rgba(0,0,0,.85); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 20px; z-index: 100; }
-.call-name { font-size: 22px; font-weight: 600; }
-.call-status { font-size: 14px; color: #aaa; }
-.call-btn { width: 70px; height: 70px; border-radius: 50%; border: none; font-size: 28px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.call-btn.accept { background: #4ade80; color: #fff; }
-.call-btn.decline { background: #ef4444; color: #fff; }
-.call-btns { display: flex; gap: 40px; }
-.tabs { display: flex; padding: 0 14px; gap: 6px; }
-.tab { flex: 1; padding: 10px; background: #1f1f1f; border: none; color: #aaa; border-radius: 10px; cursor: pointer; font-size: 14px; }
-.tab.active { background: #4f46e5; color: #fff; }
-.channel-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
-.channel-item:hover { background: #2a2a2a; }
-.nft-item { display: flex; gap: 10px; align-items: center; padding: 12px; background: #1f1f1f; border-radius: 12px; border: 2px solid transparent; }
+.tabs-gifts { display: flex; padding: 10px 16px 0; gap: 8px; }
+.tabs-gifts button { flex: 1; padding: 10px; background: #1e1e34; border: none; color: #aaa; border-radius: 12px; cursor: pointer; font-weight: 600; transition: background .15s; }
+.tabs-gifts button.active { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; }
+.emoji-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 10px 16px; background: #17172a; border-top: 1px solid #252540; }
+.emoji-btn { font-size: 24px; background: none; border: none; cursor: pointer; padding: 6px; border-radius: 10px; transition: background .15s; }
+.emoji-btn:hover { background: #252540; }
+.avatar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 10px; }
+.avatar-btn { font-size: 28px; background: #1e1e34; border: 2px solid transparent; border-radius: 14px; padding: 8px; cursor: pointer; transition: border-color .15s, transform .15s; }
+.avatar-btn:hover { border-color: #8b5cf6; }
+.avatar-btn:active { transform: scale(.92); }
+.call-overlay { position: absolute; inset: 0; background: rgba(0,0,0,.9); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 24px; z-index: 100; backdrop-filter: blur(6px); }
+.call-name { font-size: 24px; font-weight: 700; }
+.call-status { font-size: 15px; color: #bbb; }
+.call-btn { width: 76px; height: 76px; border-radius: 50%; border: none; font-size: 30px; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 24px rgba(0,0,0,.4); transition: transform .15s; }
+.call-btn:active { transform: scale(.92); }
+.call-btn.accept { background: linear-gradient(135deg, #22c55e, #4ade80); color: #fff; }
+.call-btn.decline { background: linear-gradient(135deg, #ef4444, #f87171); color: #fff; }
+.call-btns { display: flex; gap: 44px; }
+.tabs { display: flex; padding: 12px 16px 0; gap: 8px; }
+.tab { flex: 1; padding: 11px; background: #1e1e34; border: none; color: #aaa; border-radius: 12px; cursor: pointer; font-size: 14px; font-weight: 600; transition: background .15s; }
+.tab.active { background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff; }
+.channel-item { padding: 16px; background: #1e1e34; border-radius: 16px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 3px 10px rgba(0,0,0,.25); transition: transform .15s, background .15s; }
+.channel-item:hover { background: #252540; }
+.channel-item:active { transform: scale(.98); }
+.nft-item { display: flex; gap: 12px; align-items: center; padding: 14px; background: #1e1e34; border-radius: 16px; border: 2px solid transparent; box-shadow: 0 3px 10px rgba(0,0,0,.25); }
 .nft-item.rarity-rare { border-color: #3b82f6; }
 .nft-item.rarity-epic { border-color: #c084fc; }
 .nft-item.rarity-legendary { border-color: #fbbf24; }
-.nft-emoji { font-size: 32px; }
+.nft-emoji { font-size: 34px; }
 .nft-info { flex: 1; }
-.nft-name { font-weight: 700; font-size: 14px; }
-.nft-number { color: #fbbf24; font-weight: 700; font-size: 12px; }
+.nft-name { font-weight: 800; font-size: 14px; }
+.nft-number { color: #fbbf24; font-weight: 800; font-size: 12px; margin-top: 2px; }
 .hidden { display: none !important; }
 .note { font-size: 12px; color: #888; text-align: center; padding: 8px; }
+.messages::-webkit-scrollbar { width: 6px; }
+.messages::-webkit-scrollbar-thumb { background: #3a3a55; border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -252,7 +254,7 @@ input:focus { border-color: #4f46e5; }
       <button class="tab active" id="tabUsers">👤 Люди</button>
       <button class="tab" id="tabChannels">📢 Каналы</button>
     </div>
-    <div style="padding:14px">
+    <div style="padding:14px 16px 0">
       <input type="text" id="userSearchInput" placeholder="Поиск по имени..." />
     </div>
     <div class="user-list" id="usersList"></div>
@@ -264,7 +266,7 @@ input:focus { border-color: #4f46e5; }
       <div class="settings-item">
         <div class="note">Сменить имя</div>
         <input type="text" id="newNameInput" placeholder="Новое имя" maxlength="20" />
-        <button class="btn btn-sm" id="changeNameBtn" style="margin-top:8px">Сохранить</button>
+        <button class="btn btn-sm" id="changeNameBtn" style="margin-top:10px">Сохранить</button>
       </div>
       <div class="settings-item">
         <div class="note">Аватарка (эмодзи)</div>
@@ -280,7 +282,7 @@ input:focus { border-color: #4f46e5; }
       <div class="settings-item">
         <div class="note">Статус</div>
         <input type="text" id="statusInput" placeholder="Например: отошёл" maxlength="40" />
-        <button class="btn btn-sm" id="saveStatusBtn" style="margin-top:8px">Сохранить статус</button>
+        <button class="btn btn-sm" id="saveStatusBtn" style="margin-top:10px">Сохранить статус</button>
       </div>
       <div class="settings-item">
         <div class="note">Текущее имя: <span id="currentNameLabel"></span></div>
@@ -289,7 +291,7 @@ input:focus { border-color: #4f46e5; }
       </div>
       <div class="settings-item">
         <div class="note">🎨 Моя коллекция NFT</div>
-        <div id="myNftList" style="margin-top:8px;display:flex;flex-direction:column;gap:8px"></div>
+        <div id="myNftList" style="margin-top:10px;display:flex;flex-direction:column;gap:10px"></div>
       </div>
       <div class="settings-item">
         <div class="note">Уведомления</div>
@@ -585,10 +587,7 @@ function renderGifts() {
     btn.className = 'gift-btn' + (giftTab === 'nft' ? ' nft-card rarity-' + g.rarity : '');
     btn.innerHTML = '<span>' + g.emoji + '</span><span class="g-name">' + g.name + '</span><span class="g-price">💰 ' + g.price + '</span>' + (giftTab === 'nft' ? '<span class="g-price">тираж ' + g.supply + '</span>' : '');
     btn.addEventListener('click', () => {
-      if (myName !== ADMIN_NAME && myCoins < g.price) {
-        alert('Не хватает монет! Нужно ' + g.price);
-        return;
-      }
+      if (myName !== ADMIN_NAME && myCoins < g.price) { alert('Не хватает монет! Нужно ' + g.price); return; }
       if (giftTab === 'normal') {
         if (currentMode === 'global') socket.emit('global_gift', { user: myName, gift: g, avatar: myAvatar });
         else if (currentMode === 'private') socket.emit('private_gift', { a: myName, b: currentPartner, gift: g, avatar: myAvatar });
@@ -780,10 +779,7 @@ socket.on('coins_update', (val) => { myCoins = val; updateCoinBadge(); });
 socket.on('my_nfts', (list) => {
   const el = $('myNftList');
   el.innerHTML = '';
-  if (!list || !list.length) {
-    el.innerHTML = '<div class="note">Пока нет NFT</div>';
-    return;
-  }
+  if (!list || !list.length) { el.innerHTML = '<div class="note">Пока нет NFT</div>'; return; }
   list.forEach(item => {
     const div = document.createElement('div');
     div.className = 'nft-item rarity-' + item.rarity;
@@ -955,10 +951,7 @@ io.on('connection', (socket) => {
       profiles[name] = { avatar: data.avatar || '😀', status: data.status || '' };
       saveProfiles();
     }
-    if (!coins[name]) {
-      coins[name] = 50;
-      saveCoins();
-    }
+    if (!coins[name]) { coins[name] = 50; saveCoins(); }
     socket.emit('coins_update', name === ADMIN_NAME ? 999999 : (coins[name] || 0));
     socket.join('user:' + name);
   });
@@ -1038,11 +1031,7 @@ io.on('connection', (socket) => {
     io.to('global').emit('global_message', msg);
   });
 
-  socket.on('open_private', ({ a, b }) => {
-    const key = dialogKey(a, b);
-    socket.join('private:' + key);
-    socket.emit('private_history', dialogs[key] || []);
-  });
+  socket.on('open_private', ({ a, b }) => { const key = dialogKey(a, b); socket.join('private:' + key); socket.emit('private_history', dialogs[key] || []); });
 
   socket.on('private_message', ({ a, b, text, gift, avatar }) => {
     if (!a || !b || !text || !text.trim()) return;
