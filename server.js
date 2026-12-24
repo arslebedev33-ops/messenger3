@@ -1,53 +1,60 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const fs = require('fs');
+const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
 
-function loadJson(file, def) {
+const SUPABASE_URL = 'https://ztxywvjeufoxoprlgdsf.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Ofzir7Ifte0G0ukISjh6Bg_W5dhuXL-';
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let dialogs = {};
+let globalHistory = [];
+let callsLog = [];
+let channels = {};
+let profiles = {};
+let lastSeen = {};
+let coins = {};
+
+async function loadAll() {
   try {
-    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (e) {}
-  return def;
-}
-function saveJson(file, data) {
-  try { fs.writeFileSync(file, JSON.stringify(data)); } catch (e) {}
+    const { data, error } = await supabase.from('storage').select('key, value');
+    if (error) { console.log('load error:', error.message); return; }
+    data.forEach(row => {
+      if (row.key === 'dialogs') dialogs = row.value || {};
+      if (row.key === 'global') globalHistory = row.value || [];
+      if (row.key === 'calls') callsLog = row.value || [];
+      if (row.key === 'channels') channels = row.value || {};
+      if (row.key === 'profiles') profiles = row.value || {};
+      if (row.key === 'lastseen') lastSeen = row.value || {};
+      if (row.key === 'coins') coins = row.value || {};
+    });
+    console.log('Loaded from Supabase');
+  } catch (e) { console.log('loadAll error:', e.message); }
 }
 
-let dialogs = loadJson(__dirname + '/dialogs.json', {});
-let globalHistory = loadJson(__dirname + '/global.json', []);
-let callsLog = loadJson(__dirname + '/calls.json', []);
-let channels = loadJson(__dirname + '/channels.json', {});
-let profiles = loadJson(__dirname + '/profiles.json', {});
-let lastSeen = loadJson(__dirname + '/lastseen.json', {});
-let coins = loadJson(__dirname + '/coins.json', {});
-let giftsHistory = loadJson(__dirname + '/gifts.json', []);
+async function saveKey(key, value) {
+  try {
+    const { error } = await supabase.from('storage').upsert({ key, value });
+    if (error) console.log('save error:', key, error.message);
+  } catch (e) { console.log('saveKey error:', e.message); }
+}
 
-function saveData() { saveJson(__dirname + '/dialogs.json', dialogs); }
-function saveGlobal() { saveJson(__dirname + '/global.json', globalHistory.slice(-200)); }
-function saveCalls() { saveJson(__dirname + '/calls.json', callsLog.slice(-500)); }
-function saveChannels() { saveJson(__dirname + '/channels.json', channels); }
-function saveProfiles() { saveJson(__dirname + '/profiles.json', profiles); }
-function saveLastSeen() { saveJson(__dirname + '/lastseen.json', lastSeen); }
-function saveCoins() { saveJson(__dirname + '/coins.json', coins); }
-function saveGifts() { saveJson(__dirname + '/gifts.json', giftsHistory.slice(-1000)); }
+function saveData() { saveKey('dialogs', dialogs); }
+function saveGlobal() { saveKey('global', globalHistory.slice(-200)); }
+function saveCalls() { saveKey('calls', callsLog.slice(-500)); }
+function saveChannels() { saveKey('channels', channels); }
+function saveProfiles() { saveKey('profiles', profiles); }
+function saveLastSeen() { saveKey('lastseen', lastSeen); }
+function saveCoins() { saveKey('coins', coins); }
 
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
 const users = new Map();
 const knownUsers = new Set();
-
-const GIFTS = [
-  { id: 'cake', emoji: '🎂', name: 'Тортик', price: 10 },
-  { id: 'party', emoji: '🎉', name: 'Праздник', price: 15 },
-  { id: 'heart', emoji: '❤️', name: 'Сердечко', price: 5 },
-  { id: 'rose', emoji: '🌹', name: 'Роза', price: 20 },
-  { id: 'pizza', emoji: '🍕', name: 'Пицца', price: 30 },
-  { id: 'gift', emoji: '🎁', name: 'Подарок', price: 50 },
-];
 
 function dialogKey(a, b) { return [a, b].sort().join('__'); }
 function findByUsername(name) { return Array.from(users.entries()).find(([id, n]) => n === name); }
@@ -437,9 +444,7 @@ $('loginBtn').addEventListener('click', () => {
 });
 
 $('sendBtn').addEventListener('click', sendMessage);
-$('msgInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter') sendMessage();
-});
+$('msgInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
 
 $('msgInput').addEventListener('input', () => {
   if (!myName) return;
@@ -447,9 +452,7 @@ $('msgInput').addEventListener('input', () => {
   else if (currentMode === 'private') socket.emit('typing', { user: myName, target: 'private', partner: currentPartner });
   else if (currentMode === 'channel') socket.emit('typing', { user: myName, target: 'channel', channel: currentChannel });
   clearTimeout(typingTimer);
-  typingTimer = setTimeout(() => {
-    socket.emit('stop_typing', { user: myName });
-  }, 1500);
+  typingTimer = setTimeout(() => { socket.emit('stop_typing', { user: myName }); }, 1500);
 });
 
 function sendMessage() {
@@ -462,9 +465,7 @@ function sendMessage() {
   socket.emit('stop_typing', { user: myName });
 }
 
-$('emojiBtn').addEventListener('click', () => {
-  $('emojiGrid').classList.toggle('hidden');
-});
+$('emojiBtn').addEventListener('click', () => { $('emojiGrid').classList.toggle('hidden'); });
 
 document.querySelectorAll('.emoji-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -473,10 +474,7 @@ document.querySelectorAll('.emoji-btn').forEach(btn => {
   });
 });
 
-$('giftBtn').addEventListener('click', () => {
-  renderGifts();
-  show('screenGifts');
-});
+$('giftBtn').addEventListener('click', () => { renderGifts(); show('screenGifts'); });
 
 function renderGifts() {
   const grid = $('giftGrid');
@@ -490,13 +488,9 @@ function renderGifts() {
         alert('Не хватает монет! Нужно ' + g.price);
         return;
       }
-      if (currentMode === 'global') {
-        socket.emit('global_gift', { user: myName, gift: g, avatar: myAvatar });
-      } else if (currentMode === 'private') {
-        socket.emit('private_gift', { a: myName, b: currentPartner, gift: g, avatar: myAvatar });
-      } else if (currentMode === 'channel') {
-        socket.emit('channel_gift', { channel: currentChannel, user: myName, gift: g, avatar: myAvatar });
-      }
+      if (currentMode === 'global') socket.emit('global_gift', { user: myName, gift: g, avatar: myAvatar });
+      else if (currentMode === 'private') socket.emit('private_gift', { a: myName, b: currentPartner, gift: g, avatar: myAvatar });
+      else if (currentMode === 'channel') socket.emit('channel_gift', { channel: currentChannel, user: myName, gift: g, avatar: myAvatar });
       show('screenChat');
     });
     grid.appendChild(btn);
@@ -1282,4 +1276,7 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log('http://localhost:' + PORT));
+server.listen(PORT, async () => {
+  await loadAll();
+  console.log('http://localhost:' + PORT);
+});
