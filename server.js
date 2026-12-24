@@ -23,6 +23,8 @@ let callsLog = loadJson(__dirname + '/calls.json', []);
 let channels = loadJson(__dirname + '/channels.json', {});
 let profiles = loadJson(__dirname + '/profiles.json', {});
 let lastSeen = loadJson(__dirname + '/lastseen.json', {});
+let coins = loadJson(__dirname + '/coins.json', {});
+let giftsHistory = loadJson(__dirname + '/gifts.json', []);
 
 function saveData() { saveJson(__dirname + '/dialogs.json', dialogs); }
 function saveGlobal() { saveJson(__dirname + '/global.json', globalHistory.slice(-200)); }
@@ -30,11 +32,22 @@ function saveCalls() { saveJson(__dirname + '/calls.json', callsLog.slice(-500))
 function saveChannels() { saveJson(__dirname + '/channels.json', channels); }
 function saveProfiles() { saveJson(__dirname + '/profiles.json', profiles); }
 function saveLastSeen() { saveJson(__dirname + '/lastseen.json', lastSeen); }
+function saveCoins() { saveJson(__dirname + '/coins.json', coins); }
+function saveGifts() { saveJson(__dirname + '/gifts.json', giftsHistory.slice(-1000)); }
 
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
 const users = new Map();
 const knownUsers = new Set();
+
+const GIFTS = [
+  { id: 'cake', emoji: '🎂', name: 'Тортик', price: 10 },
+  { id: 'party', emoji: '🎉', name: 'Праздник', price: 15 },
+  { id: 'heart', emoji: '❤️', name: 'Сердечко', price: 5 },
+  { id: 'rose', emoji: '🌹', name: 'Роза', price: 20 },
+  { id: 'pizza', emoji: '🍕', name: 'Пицца', price: 30 },
+  { id: 'gift', emoji: '🎁', name: 'Подарок', price: 50 },
+];
 
 function dialogKey(a, b) { return [a, b].sort().join('__'); }
 function findByUsername(name) { return Array.from(users.entries()).find(([id, n]) => n === name); }
@@ -52,8 +65,9 @@ app.get('/', (req, res) => {
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1a1a; color: #fff; min-height: 100vh; display: flex; justify-content: center; align-items: center; padding: 16px; }
 .card { background: #121212; border-radius: 16px; width: 100%; max-width: 480px; height: 90vh; max-height: 700px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,.5); overflow: hidden; position: relative; }
 .header { padding: 14px 18px; background: #4f46e5; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.header h1 { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.header-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.header h1 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.header-btns { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
+.coin-badge { background: rgba(255,255,255,.15); border-radius: 10px; padding: 4px 8px; font-size: 12px; font-weight: 600; }
 .icon-btn { background: rgba(255,255,255,.15); border: none; color: #fff; border-radius: 10px; width: 28px; height: 28px; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; }
 .icon-btn:hover { background: rgba(255,255,255,.28); }
 .screen { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
@@ -66,12 +80,15 @@ input:focus { border-color: #4f46e5; }
 .messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: #2b2b2b; }
 .msg-row { display: flex; gap: 8px; align-items: flex-end; }
 .msg-row.own { flex-direction: row-reverse; }
-.msg-avatar { width: 30px; height: 30px; border-radius: 50%; background: #3d3d3d; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.msg-avatar { width: 30px; height: 30px; border-radius: 50%; background: #3d3d3d; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; overflow: hidden; }
 .msg-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .msg-bubble { max-width: 72%; padding: 9px 13px; border-radius: 14px; font-size: 14px; word-break: break-word; position: relative; }
 .msg-row.own .msg-bubble { background: #4f46e5; }
 .msg-row.other .msg-bubble { background: #3d3d3d; }
-.msg-bubble.gift { font-size: 40px; text-align: center; padding: 12px 18px; }
+.msg-bubble.gift { background: linear-gradient(135deg, #f59e0b, #ef4444); padding: 14px 18px; text-align: center; }
+.msg-bubble.gift .gift-emoji { font-size: 44px; }
+.msg-bubble.gift .gift-name { font-size: 14px; font-weight: 700; margin-top: 4px; }
+.msg-bubble.gift .gift-price { font-size: 12px; opacity: .85; }
 .msg-bubble img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; cursor: pointer; }
 .msg-bubble .author { font-size: 11px; opacity: .7; margin-bottom: 3px; }
 .msg-bubble .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
@@ -90,9 +107,11 @@ input:focus { border-color: #4f46e5; }
 .user-item .status { font-size: 11px; color: #4ade80; flex-shrink: 0; }
 .user-item .status.off { color: #888; }
 .settings-item { padding: 14px; background: #1f1f1f; border-radius: 12px; margin-bottom: 8px; }
-.gift-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 16px; }
-.gift-btn { font-size: 36px; background: #1f1f1f; border: 2px solid transparent; border-radius: 12px; padding: 10px; cursor: pointer; }
-.gift-btn:hover { border-color: #4f46e5; }
+.gift-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 16px; }
+.gift-btn { font-size: 36px; background: #1f1f1f; border: 2px solid transparent; border-radius: 14px; padding: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.gift-btn:hover { border-color: #f59e0b; }
+.gift-btn .g-name { font-size: 12px; font-weight: 600; }
+.gift-btn .g-price { font-size: 11px; color: #fbbf24; }
 .emoji-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 8px 14px; background: #0a0a0a; }
 .emoji-btn { font-size: 24px; background: none; border: none; cursor: pointer; padding: 4px; border-radius: 6px; }
 .emoji-btn:hover { background: #1f1f1f; }
@@ -120,6 +139,7 @@ input:focus { border-color: #4f46e5; }
   <div class="header">
     <h1 id="chatTitle">💬 Общий чат</h1>
     <div class="header-btns">
+      <span class="coin-badge" id="coinBadge">💰 0</span>
       <button class="icon-btn hidden" id="settingsBtn" title="Настройки">⚙️</button>
       <button class="icon-btn hidden" id="adminBtn" title="Админ-панель">🔐</button>
       <button class="icon-btn" id="searchBtn" title="Поиск">🔍</button>
@@ -163,6 +183,7 @@ input:focus { border-color: #4f46e5; }
     <div class="user-list" id="usersList"></div>
     <div class="user-list hidden" id="channelsList"></div>
   </div>
+
   <div class="screen hidden" id="screenSettings">
     <div class="user-list">
       <div class="settings-item">
@@ -188,6 +209,8 @@ input:focus { border-color: #4f46e5; }
       </div>
       <div class="settings-item">
         <div class="note">Текущее имя: <span id="currentNameLabel"></span></div>
+        <div class="note" id="coinInfo">Монеты: 0</div>
+        <div class="note">+1 монета каждые 5 минут в сети</div>
       </div>
       <div class="settings-item">
         <div class="note">Уведомления</div>
@@ -198,14 +221,7 @@ input:focus { border-color: #4f46e5; }
 
   <div class="screen hidden" id="screenGifts">
     <div class="note">Выбери подарок</div>
-    <div class="gift-grid" id="giftGrid">
-      <button class="gift-btn" data-gift="🎂">🎂</button>
-      <button class="gift-btn" data-gift="🎉">🎉</button>
-      <button class="gift-btn" data-gift="❤️">❤️</button>
-      <button class="gift-btn" data-gift="🌹">🌹</button>
-      <button class="gift-btn" data-gift="🍕">🍕</button>
-      <button class="gift-btn" data-gift="🎁">🎁</button>
-    </div>
+    <div class="gift-grid" id="giftGrid"></div>
   </div>
 
   <div class="screen hidden" id="screenAdmin">
@@ -234,11 +250,13 @@ const socket = io();
 let myName = localStorage.getItem('username') || '';
 let myAvatar = localStorage.getItem('avatar') || '😀';
 let myStatus = localStorage.getItem('status') || '';
+let myCoins = 0;
 let currentMode = 'global';
 let currentPartner = null;
 let currentChannel = null;
 let adminAuthed = false;
 let typingTimer = null;
+let coinTimer = null;
 
 let peerConnection = null;
 let localStream = null;
@@ -248,6 +266,15 @@ let callStartTime = null;
 let incomingOffer = null;
 
 const ADMIN_NAME = 'print';
+const GIFTS = [
+  { id: 'cake', emoji: '🎂', name: 'Тортик', price: 10 },
+  { id: 'party', emoji: '🎉', name: 'Праздник', price: 15 },
+  { id: 'heart', emoji: '❤️', name: 'Сердечко', price: 5 },
+  { id: 'rose', emoji: '🌹', name: 'Роза', price: 20 },
+  { id: 'pizza', emoji: '🍕', name: 'Пицца', price: 30 },
+  { id: 'gift', emoji: '🎁', name: 'Подарок', price: 50 },
+];
+
 const $ = (id) => document.getElementById(id);
 
 function show(screenId) {
@@ -271,6 +298,11 @@ function formatLastSeen(ts) {
   if (diff < 3600) return 'был(а) ' + Math.floor(diff / 60) + ' мин назад';
   if (diff < 86400) return 'был(а) ' + Math.floor(diff / 3600) + ' ч назад';
   return 'был(а) ' + Math.floor(diff / 86400) + ' дн назад';
+}
+
+function updateCoinBadge() {
+  $('coinBadge').textContent = '💰 ' + myCoins;
+  $('coinInfo').textContent = 'Монеты: ' + myCoins;
 }
 
 function playNotification() {
@@ -311,7 +343,20 @@ function addMessage(msg, own) {
     a.textContent = msg.user + (msg.status ? ' — ' + msg.status : '');
     bubble.appendChild(a);
   }
-  if (msg.image) {
+  if (msg.gift) {
+    const emoji = document.createElement('div');
+    emoji.className = 'gift-emoji';
+    emoji.textContent = msg.text;
+    bubble.appendChild(emoji);
+    const name = document.createElement('div');
+    name.className = 'gift-name';
+    name.textContent = msg.giftName || 'Подарок';
+    bubble.appendChild(name);
+    const price = document.createElement('div');
+    price.className = 'gift-price';
+    price.textContent = '💰 ' + (msg.giftPrice || 0);
+    bubble.appendChild(price);
+  } else if (msg.image) {
     const img = document.createElement('img');
     img.src = msg.image;
     img.onclick = () => window.open(msg.image, '_blank');
@@ -319,7 +364,6 @@ function addMessage(msg, own) {
   } else {
     const t = document.createElement('div');
     t.textContent = msg.text;
-    if (msg.gift) t.style.fontSize = '40px';
     bubble.appendChild(t);
   }
   const time = document.createElement('div');
@@ -386,6 +430,10 @@ $('loginBtn').addEventListener('click', () => {
   localStorage.setItem('username', myName);
   socket.emit('register', { name: myName, avatar: myAvatar, status: myStatus });
   joinGlobal();
+  if (coinTimer) clearInterval(coinTimer);
+  coinTimer = setInterval(() => {
+    socket.emit('add_coin', myName);
+  }, 5 * 60 * 1000);
 });
 
 $('sendBtn').addEventListener('click', sendMessage);
@@ -395,13 +443,9 @@ $('msgInput').addEventListener('keydown', e => {
 
 $('msgInput').addEventListener('input', () => {
   if (!myName) return;
-  if (currentMode === 'global') {
-    socket.emit('typing', { user: myName, target: 'global' });
-  } else if (currentMode === 'private') {
-    socket.emit('typing', { user: myName, target: 'private', partner: currentPartner });
-  } else if (currentMode === 'channel') {
-    socket.emit('typing', { user: myName, target: 'channel', channel: currentChannel });
-  }
+  if (currentMode === 'global') socket.emit('typing', { user: myName, target: 'global' });
+  else if (currentMode === 'private') socket.emit('typing', { user: myName, target: 'private', partner: currentPartner });
+  else if (currentMode === 'channel') socket.emit('typing', { user: myName, target: 'channel', channel: currentChannel });
   clearTimeout(typingTimer);
   typingTimer = setTimeout(() => {
     socket.emit('stop_typing', { user: myName });
@@ -411,14 +455,9 @@ $('msgInput').addEventListener('input', () => {
 function sendMessage() {
   const text = $('msgInput').value.trim();
   if (!text) return;
-  const payload = { avatar: myAvatar, status: myStatus };
-  if (currentMode === 'global') {
-    socket.emit('global_message', { user: myName, text, gift: false, ...payload });
-  } else if (currentMode === 'private') {
-    socket.emit('private_message', { a: myName, b: currentPartner, text, gift: false, ...payload });
-  } else if (currentMode === 'channel') {
-    socket.emit('channel_message', { channel: currentChannel, user: myName, text, gift: false, ...payload });
-  }
+  if (currentMode === 'global') socket.emit('global_message', { user: myName, text, gift: false, avatar: myAvatar });
+  else if (currentMode === 'private') socket.emit('private_message', { a: myName, b: currentPartner, text, gift: false, avatar: myAvatar });
+  else if (currentMode === 'channel') socket.emit('channel_message', { channel: currentChannel, user: myName, text, gift: false, avatar: myAvatar });
   $('msgInput').value = '';
   socket.emit('stop_typing', { user: myName });
 }
@@ -435,22 +474,34 @@ document.querySelectorAll('.emoji-btn').forEach(btn => {
 });
 
 $('giftBtn').addEventListener('click', () => {
+  renderGifts();
   show('screenGifts');
 });
 
-document.querySelectorAll('.gift-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const gift = btn.dataset.gift;
-    if (currentMode === 'global') {
-      socket.emit('global_message', { user: myName, text: gift, gift: true, avatar: myAvatar, status: myStatus });
-    } else if (currentMode === 'private') {
-      socket.emit('private_message', { a: myName, b: currentPartner, text: gift, gift: true, avatar: myAvatar, status: myStatus });
-    } else if (currentMode === 'channel') {
-      socket.emit('channel_message', { channel: currentChannel, user: myName, text: gift, gift: true, avatar: myAvatar, status: myStatus });
-    }
-    show('screenChat');
+function renderGifts() {
+  const grid = $('giftGrid');
+  grid.innerHTML = '';
+  GIFTS.forEach(g => {
+    const btn = document.createElement('button');
+    btn.className = 'gift-btn';
+    btn.innerHTML = '<span>' + g.emoji + '</span><span class="g-name">' + g.name + '</span><span class="g-price">💰 ' + g.price + '</span>';
+    btn.addEventListener('click', () => {
+      if (myName !== ADMIN_NAME && myCoins < g.price) {
+        alert('Не хватает монет! Нужно ' + g.price);
+        return;
+      }
+      if (currentMode === 'global') {
+        socket.emit('global_gift', { user: myName, gift: g, avatar: myAvatar });
+      } else if (currentMode === 'private') {
+        socket.emit('private_gift', { a: myName, b: currentPartner, gift: g, avatar: myAvatar });
+      } else if (currentMode === 'channel') {
+        socket.emit('channel_gift', { channel: currentChannel, user: myName, gift: g, avatar: myAvatar });
+      }
+      show('screenChat');
+    });
+    grid.appendChild(btn);
   });
-});
+}
 
 $('imgBtn').addEventListener('click', () => $('fileInput').click());
 $('fileInput').addEventListener('change', (e) => {
@@ -463,13 +514,9 @@ $('fileInput').addEventListener('change', (e) => {
   }
   const reader = new FileReader();
   reader.onload = () => {
-    if (currentMode === 'global') {
-      socket.emit('global_image', { user: myName, image: reader.result, avatar: myAvatar });
-    } else if (currentMode === 'private') {
-      socket.emit('private_image', { a: myName, b: currentPartner, image: reader.result, avatar: myAvatar });
-    } else if (currentMode === 'channel') {
-      socket.emit('channel_image', { channel: currentChannel, user: myName, image: reader.result, avatar: myAvatar });
-    }
+    if (currentMode === 'global') socket.emit('global_image', { user: myName, image: reader.result, avatar: myAvatar });
+    else if (currentMode === 'private') socket.emit('private_image', { a: myName, b: currentPartner, image: reader.result, avatar: myAvatar });
+    else if (currentMode === 'channel') socket.emit('channel_image', { channel: currentChannel, user: myName, image: reader.result, avatar: myAvatar });
     e.target.value = '';
   };
   reader.readAsDataURL(file);
@@ -483,13 +530,8 @@ $('callBtn').addEventListener('click', () => {
   startCall(currentPartner, true);
 });
 
-$('acceptCallBtn').addEventListener('click', () => {
-  acceptCall();
-});
-
-$('declineCallBtn').addEventListener('click', () => {
-  endCall(true);
-});
+$('acceptCallBtn').addEventListener('click', () => acceptCall());
+$('declineCallBtn').addEventListener('click', () => endCall(true));
 
 $('searchBtn').addEventListener('click', () => {
   socket.emit('get_users');
@@ -517,6 +559,7 @@ $('settingsBtn').addEventListener('click', () => {
   $('currentNameLabel').textContent = myName;
   $('newNameInput').value = myName;
   $('statusInput').value = myStatus;
+  updateCoinBadge();
   show('screenSettings');
 });
 
@@ -554,14 +597,10 @@ $('notifyBtn').addEventListener('click', () => {
       if (p === 'granted') alert('Уведомления включены!');
       else alert('Уведомления не разрешены');
     });
-  } else {
-    alert('Браузер не поддерживает уведомления');
-  }
+  } else alert('Браузер не поддерживает уведомления');
 });
 
-$('backBtn').addEventListener('click', () => {
-  joinGlobal();
-});
+$('backBtn').addEventListener('click', () => joinGlobal());
 
 $('userSearchInput').addEventListener('input', (e) => {
   const q = e.target.value.toLowerCase();
@@ -592,8 +631,7 @@ $('adminBtn').addEventListener('click', () => {
 });
 
 $('adminLoginBtn').addEventListener('click', () => {
-  const pass = $('adminPassInput').value;
-  socket.emit('admin_login', pass);
+  socket.emit('admin_login', $('adminPassInput').value);
 });
 
 $('adminPassInput').addEventListener('keydown', e => {
@@ -611,9 +649,7 @@ function createPeerConnection(partner) {
     $('callStatus').textContent = 'Разговор идёт';
   };
   pc.onicecandidate = (event) => {
-    if (event.candidate) {
-      socket.emit('call_ice', { to: partner, candidate: event.candidate });
-    }
+    if (event.candidate) socket.emit('call_ice', { to: partner, candidate: event.candidate });
   };
   return pc;
 }
@@ -624,7 +660,6 @@ async function startCall(partner, isCaller) {
   $('callStatus').textContent = isCaller ? 'Вызов...' : 'Входящий звонок';
   $('callOverlay').classList.remove('hidden');
   $('acceptCallBtn').classList.toggle('hidden', isCaller);
-
   try {
     localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
   } catch (e) {
@@ -632,7 +667,6 @@ async function startCall(partner, isCaller) {
     endCall(true);
     return;
   }
-
   if (isCaller) {
     peerConnection = createPeerConnection(partner);
     const offer = await peerConnection.createOffer();
@@ -664,9 +698,7 @@ async function acceptCall() {
 }
 
 function endCall(notifyPartner) {
-  if (notifyPartner && currentCallPartner) {
-    socket.emit('call_end', { to: currentCallPartner });
-  }
+  if (notifyPartner && currentCallPartner) socket.emit('call_end', { to: currentCallPartner });
   if (peerConnection) {
     peerConnection.close();
     peerConnection = null;
@@ -720,13 +752,15 @@ socket.on('call_ice', async ({ candidate }) => {
   try { await peerConnection.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) {}
 });
 
-socket.on('call_end', () => {
-  endCall(false);
-});
-
+socket.on('call_end', () => endCall(false));
 socket.on('call_busy', () => {
   alert('Абонент занят');
   endCall(false);
+});
+
+socket.on('coins_update', (val) => {
+  myCoins = val;
+  updateCoinBadge();
 });
 
 socket.on('global_history', (list) => {
@@ -761,15 +795,11 @@ socket.on('channel_history', ({ channel, messages }) => {
 });
 
 socket.on('channel_message', (m) => {
-  if (currentMode === 'channel' && currentChannel === m.channel) {
-    addMessage(m, m.user === myName);
-  }
+  if (currentMode === 'channel' && currentChannel === m.channel) addMessage(m, m.user === myName);
 });
 
 socket.on('channel_image', (m) => {
-  if (currentMode === 'channel' && currentChannel === m.channel) {
-    addMessage(m, m.user === myName);
-  }
+  if (currentMode === 'channel' && currentChannel === m.channel) addMessage(m, m.user === myName);
 });
 
 socket.on('users_list', (list) => {
@@ -820,18 +850,12 @@ socket.on('channels_list', (list) => {
 
 socket.on('typing', ({ user, target }) => {
   if (user === myName) return;
-  if (currentMode === 'global' && target === 'global') {
-    $('typingIndicator').textContent = user + ' печатает...';
-  } else if (currentMode === 'private') {
-    $('typingIndicator').textContent = 'печатает...';
-  } else if (currentMode === 'channel') {
-    $('typingIndicator').textContent = user + ' печатает...';
-  }
+  if (currentMode === 'global' && target === 'global') $('typingIndicator').textContent = user + ' печатает...';
+  else if (currentMode === 'private') $('typingIndicator').textContent = 'печатает...';
+  else if (currentMode === 'channel') $('typingIndicator').textContent = user + ' печатает...';
 });
 
-socket.on('stop_typing', () => {
-  $('typingIndicator').textContent = '';
-});
+socket.on('stop_typing', () => { $('typingIndicator').textContent = ''; });
 
 socket.on('admin_ok', () => {
   adminAuthed = true;
@@ -931,7 +955,21 @@ io.on('connection', (socket) => {
       profiles[name] = { avatar: data.avatar || '😀', status: data.status || '' };
       saveProfiles();
     }
+    if (!coins[name]) {
+      coins[name] = 50;
+      saveCoins();
+    }
+    socket.emit('coins_update', name === ADMIN_NAME ? 999999 : (coins[name] || 0));
     socket.join('user:' + name);
+  });
+
+  socket.on('add_coin', (name) => {
+    if (!name) return;
+    if (name === ADMIN_NAME) return;
+    coins[name] = (coins[name] || 0) + 1;
+    saveCoins();
+    const target = findByUsername(name);
+    if (target) io.to(target[0]).emit('coins_update', coins[name]);
   });
 
   socket.on('update_profile', ({ name, avatar, status }) => {
@@ -955,7 +993,7 @@ io.on('connection', (socket) => {
     socket.emit('global_history', globalHistory);
   });
 
-  socket.on('global_message', ({ user, text, gift, avatar, status }) => {
+  socket.on('global_message', ({ user, text, gift, avatar }) => {
     if (!user || !text || !text.trim()) return;
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
     const msg = { id, user, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift, avatar: avatar || '😀' };
@@ -973,6 +1011,25 @@ io.on('connection', (socket) => {
     if (globalHistory.length > 100) globalHistory.shift();
     saveGlobal();
     io.to('global').emit('global_image', msg);
+  });
+
+  socket.on('global_gift', ({ user, gift, avatar }) => {
+    if (!user || !gift) return;
+    if (user !== ADMIN_NAME) {
+      if ((coins[user] || 0) < gift.price) {
+        socket.emit('error_msg', 'Не хватает монет');
+        return;
+      }
+      coins[user] -= gift.price;
+      saveCoins();
+      socket.emit('coins_update', coins[user]);
+    }
+    const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const msg = { id, user, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, time: Date.now(), avatar: avatar || '😀' };
+    globalHistory.push(msg);
+    if (globalHistory.length > 200) globalHistory.shift();
+    saveGlobal();
+    io.to('global').emit('global_message', msg);
   });
 
   socket.on('open_private', ({ a, b }) => {
@@ -1001,6 +1058,27 @@ io.on('connection', (socket) => {
     const msg = { id, from: a, image, time: Date.now(), avatar: avatar || '😀' };
     dialogs[key].push(msg);
     if (dialogs[key].length > 200) dialogs[key].shift();
+    saveData();
+    io.to('private:' + key).emit('private_message', msg);
+  });
+
+  socket.on('private_gift', ({ a, b, gift, avatar }) => {
+    if (!a || !b || !gift) return;
+    if (a !== ADMIN_NAME) {
+      if ((coins[a] || 0) < gift.price) {
+        socket.emit('error_msg', 'Не хватает монет');
+        return;
+      }
+      coins[a] -= gift.price;
+      saveCoins();
+      socket.emit('coins_update', coins[a]);
+    }
+    const key = dialogKey(a, b);
+    if (!dialogs[key]) dialogs[key] = [];
+    const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const msg = { id, from: a, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, time: Date.now(), avatar: avatar || '😀' };
+    dialogs[key].push(msg);
+    if (dialogs[key].length > 500) dialogs[key].shift();
     saveData();
     io.to('private:' + key).emit('private_message', msg);
   });
@@ -1042,20 +1120,37 @@ io.on('connection', (socket) => {
     io.to('channel:' + channel).emit('channel_image', msg);
   });
 
+  socket.on('channel_gift', ({ channel, user, gift, avatar }) => {
+    if (!channel || !user || !gift) return;
+    if (user !== ADMIN_NAME) {
+      if ((coins[user] || 0) < gift.price) {
+        socket.emit('error_msg', 'Не хватает монет');
+        return;
+      }
+      coins[user] -= gift.price;
+      saveCoins();
+      socket.emit('coins_update', coins[user]);
+    }
+    if (!channels[channel]) channels[channel] = [];
+    const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const msg = { id, channel, user, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, time: Date.now(), avatar: avatar || '😀' };
+    channels[channel].push(msg);
+    if (channels[channel].length > 500) channels[channel].shift();
+    saveChannels();
+    io.to('channel:' + channel).emit('channel_message', msg);
+  });
+
   socket.on('get_channels', () => {
     socket.emit('channels_list', Object.keys(channels).map(n => ({ name: n })));
   });
 
   socket.on('typing', ({ user, target, partner, channel }) => {
     if (!user) return;
-    if (target === 'global') {
-      socket.to('global').emit('typing', { user, target: 'global' });
-    } else if (target === 'private' && partner) {
+    if (target === 'global') socket.to('global').emit('typing', { user, target: 'global' });
+    else if (target === 'private' && partner) {
       const key = dialogKey(user, partner);
       socket.to('private:' + key).emit('typing', { user, target: 'private' });
-    } else if (target === 'channel' && channel) {
-      socket.to('channel:' + channel).emit('typing', { user, target: 'channel' });
-    }
+    } else if (target === 'channel' && channel) socket.to('channel:' + channel).emit('typing', { user, target: 'channel' });
   });
 
   socket.on('stop_typing', () => {
