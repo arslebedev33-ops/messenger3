@@ -7,56 +7,37 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
 
-const DATA_FILE = __dirname + '/dialogs.json';
-let dialogs = {};
-try {
-  if (fs.existsSync(DATA_FILE)) dialogs = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-} catch (e) { dialogs = {}; }
-function saveData() {
-  try { fs.writeFileSync(DATA_FILE, JSON.stringify(dialogs)); } catch (e) {}
+function loadJson(file, def) {
+  try {
+    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {}
+  return def;
+}
+function saveJson(file, data) {
+  try { fs.writeFileSync(file, JSON.stringify(data)); } catch (e) {}
 }
 
-let globalHistory = [];
-try {
-  if (fs.existsSync(__dirname + '/global.json')) {
-    globalHistory = JSON.parse(fs.readFileSync(__dirname + '/global.json', 'utf8'));
-  }
-} catch (e) { globalHistory = []; }
-function saveGlobal() {
-  try { fs.writeFileSync(__dirname + '/global.json', JSON.stringify(globalHistory.slice(-200))); } catch (e) {}
-}
+let dialogs = loadJson(__dirname + '/dialogs.json', {});
+let globalHistory = loadJson(__dirname + '/global.json', []);
+let callsLog = loadJson(__dirname + '/calls.json', []);
+let channels = loadJson(__dirname + '/channels.json', {});
+let profiles = loadJson(__dirname + '/profiles.json', {});
+let lastSeen = loadJson(__dirname + '/lastseen.json', {});
 
-let callsLog = [];
-try {
-  if (fs.existsSync(__dirname + '/calls.json')) {
-    callsLog = JSON.parse(fs.readFileSync(__dirname + '/calls.json', 'utf8'));
-  }
-} catch (e) { callsLog = []; }
-function saveCalls() {
-  try { fs.writeFileSync(__dirname + '/calls.json', JSON.stringify(callsLog.slice(-500))); } catch (e) {}
-}
-
-const CHANNELS_FILE = __dirname + '/channels.json';
-let channels = {};
-try {
-  if (fs.existsSync(CHANNELS_FILE)) channels = JSON.parse(fs.readFileSync(CHANNELS_FILE, 'utf8'));
-} catch (e) { channels = {}; }
-function saveChannels() {
-  try { fs.writeFileSync(CHANNELS_FILE, JSON.stringify(channels)); } catch (e) {}
-}
+function saveData() { saveJson(__dirname + '/dialogs.json', dialogs); }
+function saveGlobal() { saveJson(__dirname + '/global.json', globalHistory.slice(-200)); }
+function saveCalls() { saveJson(__dirname + '/calls.json', callsLog.slice(-500)); }
+function saveChannels() { saveJson(__dirname + '/channels.json', channels); }
+function saveProfiles() { saveJson(__dirname + '/profiles.json', profiles); }
+function saveLastSeen() { saveJson(__dirname + '/lastseen.json', lastSeen); }
 
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
 const users = new Map();
 const knownUsers = new Set();
 
-function dialogKey(a, b) {
-  return [a, b].sort().join('__');
-}
-
-function findByUsername(name) {
-  return Array.from(users.entries()).find(([id, n]) => n === name);
-}
+function dialogKey(a, b) { return [a, b].sort().join('__'); }
+function findByUsername(name) { return Array.from(users.entries()).find(([id, n]) => n === name); }
 
 app.get('/', (req, res) => {
   res.send(`<!DOCTYPE html>
@@ -83,14 +64,18 @@ input:focus { border-color: #4f46e5; }
 .btn:hover { background: #4338ca; }
 .btn-sm { width: auto; padding: 8px 14px; font-size: 14px; }
 .messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: #2b2b2b; }
-.msg { max-width: 78%; padding: 9px 13px; border-radius: 14px; font-size: 14px; word-break: break-word; position: relative; }
-.msg.own { align-self: flex-end; background: #4f46e5; }
-.msg.other { align-self: flex-start; background: #3d3d3d; }
-.msg.gift { font-size: 40px; text-align: center; padding: 12px 18px; }
-.msg img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; cursor: pointer; }
-.msg .author { font-size: 11px; opacity: .7; margin-bottom: 3px; }
-.msg .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
-.msg .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.5); border: none; color: #ff6b6b; border-radius: 6px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
+.msg-row { display: flex; gap: 8px; align-items: flex-end; }
+.msg-row.own { flex-direction: row-reverse; }
+.msg-avatar { width: 30px; height: 30px; border-radius: 50%; background: #3d3d3d; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.msg-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.msg-bubble { max-width: 72%; padding: 9px 13px; border-radius: 14px; font-size: 14px; word-break: break-word; position: relative; }
+.msg-row.own .msg-bubble { background: #4f46e5; }
+.msg-row.other .msg-bubble { background: #3d3d3d; }
+.msg-bubble.gift { font-size: 40px; text-align: center; padding: 12px 18px; }
+.msg-bubble img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; cursor: pointer; }
+.msg-bubble .author { font-size: 11px; opacity: .7; margin-bottom: 3px; }
+.msg-bubble .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
+.msg-bubble .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.5); border: none; color: #ff6b6b; border-radius: 6px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
 .system { align-self: center; font-size: 12px; color: #bbb; background: #3d3d3d; padding: 3px 10px; border-radius: 10px; }
 .input-row { display: flex; padding: 8px 6px; background: #0a0a0a; gap: 4px; align-items: center; }
 .input-row input { flex: 1; min-width: 0; padding: 10px 12px; font-size: 14px; }
@@ -98,6 +83,10 @@ input:focus { border-color: #4f46e5; }
 .user-list { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 .user-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .user-item:hover { background: #2a2a2a; }
+.user-left { display: flex; gap: 10px; align-items: center; }
+.user-avatar { width: 36px; height: 36px; border-radius: 50%; background: #3d3d3d; display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; overflow: hidden; }
+.user-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.user-status-text { font-size: 11px; color: #888; }
 .user-item .status { font-size: 11px; color: #4ade80; flex-shrink: 0; }
 .user-item .status.off { color: #888; }
 .settings-item { padding: 14px; background: #1f1f1f; border-radius: 12px; margin-bottom: 8px; }
@@ -107,6 +96,9 @@ input:focus { border-color: #4f46e5; }
 .emoji-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 8px 14px; background: #0a0a0a; }
 .emoji-btn { font-size: 24px; background: none; border: none; cursor: pointer; padding: 4px; border-radius: 6px; }
 .emoji-btn:hover { background: #1f1f1f; }
+.avatar-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 8px; }
+.avatar-btn { font-size: 26px; background: #1f1f1f; border: 2px solid transparent; border-radius: 10px; padding: 6px; cursor: pointer; }
+.avatar-btn:hover { border-color: #4f46e5; }
 .call-overlay { position: absolute; inset: 0; background: rgba(0,0,0,.85); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 20px; z-index: 100; }
 .call-name { font-size: 22px; font-weight: 600; }
 .call-status { font-size: 14px; color: #aaa; }
@@ -169,12 +161,7 @@ input:focus { border-color: #4f46e5; }
       <input type="text" id="userSearchInput" placeholder="Поиск по имени..." />
     </div>
     <div class="user-list" id="usersList"></div>
-    <div class="user-list hidden" id="channelsList">
-      <div style="padding:0 16px 12px">
-        <input type="text" id="newChannelInput" placeholder="Название нового канала" maxlength="30" />
-        <button class="btn btn-sm" id="createChannelBtn" style="margin-top:8px">+ Создать канал</button>
-      </div>
-    </div>
+    <div class="user-list hidden" id="channelsList"></div>
   </div>
 
   <div class="screen hidden" id="screenSettings">
@@ -183,6 +170,22 @@ input:focus { border-color: #4f46e5; }
         <div class="note">Сменить имя</div>
         <input type="text" id="newNameInput" placeholder="Новое имя" maxlength="20" />
         <button class="btn btn-sm" id="changeNameBtn" style="margin-top:8px">Сохранить</button>
+      </div>
+      <div class="settings-item">
+        <div class="note">Аватарка (эмодзи)</div>
+        <div class="avatar-grid" id="avatarGrid">
+          <button class="avatar-btn" data-avatar="😀">😀</button>
+          <button class="avatar-btn" data-avatar="😎">😎</button>
+          <button class="avatar-btn" data-avatar="🐱">🐱</button>
+          <button class="avatar-btn" data-avatar="🦊">🦊</button>
+          <button class="avatar-btn" data-avatar="🐼">🐼</button>
+          <button class="avatar-btn" data-avatar="🦁">🦁</button>
+        </div>
+      </div>
+      <div class="settings-item">
+        <div class="note">Статус</div>
+        <input type="text" id="statusInput" placeholder="Например: отошёл" maxlength="40" />
+        <button class="btn btn-sm" id="saveStatusBtn" style="margin-top:8px">Сохранить статус</button>
       </div>
       <div class="settings-item">
         <div class="note">Текущее имя: <span id="currentNameLabel"></span></div>
@@ -230,6 +233,8 @@ input:focus { border-color: #4f46e5; }
 <script>
 const socket = io();
 let myName = localStorage.getItem('username') || '';
+let myAvatar = localStorage.getItem('avatar') || '😀';
+let myStatus = localStorage.getItem('status') || '';
 let currentMode = 'global';
 let currentPartner = null;
 let currentChannel = null;
@@ -260,6 +265,15 @@ function formatTime(ts) {
   return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 }
 
+function formatLastSeen(ts) {
+  if (!ts) return 'был(а) давно';
+  const diff = Math.floor((Date.now() - ts) / 1000);
+  if (diff < 60) return 'был(а) только что';
+  if (diff < 3600) return 'был(а) ' + Math.floor(diff / 60) + ' мин назад';
+  if (diff < 86400) return 'был(а) ' + Math.floor(diff / 3600) + ' ч назад';
+  return 'был(а) ' + Math.floor(diff / 86400) + ' дн назад';
+}
+
 function playNotification() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -277,30 +291,42 @@ function playNotification() {
 }
 
 function addMessage(msg, own) {
-  const el = document.createElement('div');
-  el.className = 'msg ' + (msg.gift ? 'gift ' : '') + (own ? 'own' : 'other');
-  el.dataset.msgId = msg.id || '';
+  const row = document.createElement('div');
+  row.className = 'msg-row ' + (own ? 'own' : 'other');
+  const av = document.createElement('div');
+  av.className = 'msg-avatar';
+  if (msg.avatar && msg.avatar.startsWith('data:image/')) {
+    const img = document.createElement('img');
+    img.src = msg.avatar;
+    av.appendChild(img);
+  } else {
+    av.textContent = msg.avatar || '😀';
+  }
+  row.appendChild(av);
+  const bubble = document.createElement('div');
+  bubble.className = 'msg-bubble ' + (msg.gift ? 'gift' : '');
+  bubble.dataset.msgId = msg.id || '';
   if (!own) {
     const a = document.createElement('div');
     a.className = 'author';
-    a.textContent = msg.user;
-    el.appendChild(a);
+    a.textContent = msg.user + (msg.status ? ' — ' + msg.status : '');
+    bubble.appendChild(a);
   }
   if (msg.image) {
     const img = document.createElement('img');
     img.src = msg.image;
     img.onclick = () => window.open(msg.image, '_blank');
-    el.appendChild(img);
+    bubble.appendChild(img);
   } else {
     const t = document.createElement('div');
     t.textContent = msg.text;
     if (msg.gift) t.style.fontSize = '40px';
-    el.appendChild(t);
+    bubble.appendChild(t);
   }
   const time = document.createElement('div');
   time.className = 'time';
   time.textContent = formatTime(msg.time);
-  el.appendChild(time);
+  bubble.appendChild(time);
   if (myName === ADMIN_NAME) {
     const del = document.createElement('button');
     del.className = 'del-btn';
@@ -308,9 +334,10 @@ function addMessage(msg, own) {
     del.addEventListener('click', () => {
       socket.emit('delete_message', { id: msg.id, mode: currentMode, key: currentMode === 'global' ? 'global' : (currentMode === 'channel' ? 'channel:' + currentChannel : dialogKey(myName, currentPartner)) });
     });
-    el.appendChild(del);
+    bubble.appendChild(del);
   }
-  $('messages').appendChild(el);
+  row.appendChild(bubble);
+  $('messages').appendChild(row);
   $('messages').scrollTop = $('messages').scrollHeight;
   if (!own) playNotification();
 }
@@ -358,7 +385,7 @@ $('loginBtn').addEventListener('click', () => {
   if (!name) return;
   myName = name;
   localStorage.setItem('username', myName);
-  socket.emit('register', myName);
+  socket.emit('register', { name: myName, avatar: myAvatar, status: myStatus });
   joinGlobal();
 });
 
@@ -385,12 +412,13 @@ $('msgInput').addEventListener('input', () => {
 function sendMessage() {
   const text = $('msgInput').value.trim();
   if (!text) return;
+  const payload = { avatar: myAvatar, status: myStatus };
   if (currentMode === 'global') {
-    socket.emit('global_message', { user: myName, text, gift: false });
+    socket.emit('global_message', { user: myName, text, gift: false, ...payload });
   } else if (currentMode === 'private') {
-    socket.emit('private_message', { a: myName, b: currentPartner, text, gift: false });
+    socket.emit('private_message', { a: myName, b: currentPartner, text, gift: false, ...payload });
   } else if (currentMode === 'channel') {
-    socket.emit('channel_message', { channel: currentChannel, user: myName, text, gift: false });
+    socket.emit('channel_message', { channel: currentChannel, user: myName, text, gift: false, ...payload });
   }
   $('msgInput').value = '';
   socket.emit('stop_typing', { user: myName });
@@ -415,11 +443,11 @@ document.querySelectorAll('.gift-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const gift = btn.dataset.gift;
     if (currentMode === 'global') {
-      socket.emit('global_message', { user: myName, text: gift, gift: true });
+      socket.emit('global_message', { user: myName, text: gift, gift: true, avatar: myAvatar, status: myStatus });
     } else if (currentMode === 'private') {
-      socket.emit('private_message', { a: myName, b: currentPartner, text: gift, gift: true });
+      socket.emit('private_message', { a: myName, b: currentPartner, text: gift, gift: true, avatar: myAvatar, status: myStatus });
     } else if (currentMode === 'channel') {
-      socket.emit('channel_message', { channel: currentChannel, user: myName, text: gift, gift: true });
+      socket.emit('channel_message', { channel: currentChannel, user: myName, text: gift, gift: true, avatar: myAvatar, status: myStatus });
     }
     show('screenChat');
   });
@@ -437,11 +465,11 @@ $('fileInput').addEventListener('change', (e) => {
   const reader = new FileReader();
   reader.onload = () => {
     if (currentMode === 'global') {
-      socket.emit('global_image', { user: myName, image: reader.result });
+      socket.emit('global_image', { user: myName, image: reader.result, avatar: myAvatar });
     } else if (currentMode === 'private') {
-      socket.emit('private_image', { a: myName, b: currentPartner, image: reader.result });
+      socket.emit('private_image', { a: myName, b: currentPartner, image: reader.result, avatar: myAvatar });
     } else if (currentMode === 'channel') {
-      socket.emit('channel_image', { channel: currentChannel, user: myName, image: reader.result });
+      socket.emit('channel_image', { channel: currentChannel, user: myName, image: reader.result, avatar: myAvatar });
     }
     e.target.value = '';
   };
@@ -486,17 +514,10 @@ $('tabChannels').addEventListener('click', () => {
   $('userSearchInput').placeholder = 'Поиск по каналам...';
 });
 
-$('createChannelBtn').addEventListener('click', () => {
-  const name = $('newChannelInput').value.trim().toLowerCase();
-  if (!name) return;
-  socket.emit('create_channel', name);
-  $('newChannelInput').value = '';
-  openChannel(name);
-});
-
 $('settingsBtn').addEventListener('click', () => {
   $('currentNameLabel').textContent = myName;
   $('newNameInput').value = myName;
+  $('statusInput').value = myStatus;
   show('screenSettings');
 });
 
@@ -510,6 +531,22 @@ $('changeNameBtn').addEventListener('click', () => {
   $('currentNameLabel').textContent = myName;
   alert('Имя изменено на ' + myName);
   show('screenChat');
+});
+
+document.querySelectorAll('.avatar-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    myAvatar = btn.dataset.avatar;
+    localStorage.setItem('avatar', myAvatar);
+    socket.emit('update_profile', { name: myName, avatar: myAvatar, status: myStatus });
+    alert('Аватарка изменена');
+  });
+});
+
+$('saveStatusBtn').addEventListener('click', () => {
+  myStatus = $('statusInput').value.trim();
+  localStorage.setItem('status', myStatus);
+  socket.emit('update_profile', { name: myName, avatar: myAvatar, status: myStatus });
+  alert('Статус сохранён');
 });
 
 $('notifyBtn').addEventListener('click', () => {
@@ -708,12 +745,12 @@ socket.on('global_image', (m) => {
 
 socket.on('private_history', (list) => {
   $('messages').innerHTML = '';
-  list.forEach(m => addMessage({ id: m.id, user: m.from, text: m.text, time: m.time, gift: m.gift, image: m.image }, m.from === myName));
+  list.forEach(m => addMessage({ id: m.id, user: m.from, text: m.text, time: m.time, gift: m.gift, image: m.image, avatar: m.avatar }, m.from === myName));
 });
 
 socket.on('private_message', (m) => {
   if (currentMode === 'private') {
-    addMessage({ id: m.id, user: m.from, text: m.text, time: m.time, gift: m.gift, image: m.image }, m.from === myName);
+    addMessage({ id: m.id, user: m.from, text: m.text, time: m.time, gift: m.gift, image: m.image, avatar: m.avatar }, m.from === myName);
   }
 });
 
@@ -743,7 +780,20 @@ socket.on('users_list', (list) => {
     const div = document.createElement('div');
     div.className = 'user-item';
     div.dataset.name = u.name;
-    div.innerHTML = '<span>' + u.name + '</span><span class="status ' + (u.online ? '' : 'off') + '">' + (u.online ? 'онлайн' : 'был(а)') + '</span>';
+    const left = document.createElement('div');
+    left.className = 'user-left';
+    const av = document.createElement('div');
+    av.className = 'user-avatar';
+    av.textContent = u.avatar || '😀';
+    left.appendChild(av);
+    const info = document.createElement('div');
+    info.innerHTML = '<div>' + u.name + '</div>' + (u.status ? '<div class="user-status-text">' + u.status + '</div>' : '');
+    left.appendChild(info);
+    div.appendChild(left);
+    const status = document.createElement('span');
+    status.className = 'status ' + (u.online ? '' : 'off');
+    status.textContent = u.online ? 'онлайн' : formatLastSeen(u.lastSeen);
+    div.appendChild(status);
     div.addEventListener('click', () => openPrivate(u.name));
     el.appendChild(div);
   });
@@ -850,8 +900,8 @@ socket.on('admin_dialog_content', ({ title, messages }) => {
 });
 
 socket.on('message_deleted', ({ id }) => {
-  document.querySelectorAll('.msg').forEach(el => {
-    if (el.dataset.msgId === String(id)) el.remove();
+  document.querySelectorAll('.msg-bubble').forEach(el => {
+    if (el.dataset.msgId === String(id)) el.parentElement.remove();
   });
 });
 
@@ -872,12 +922,23 @@ function dialogKey(a, b) { return [a, b].sort().join('__'); }
 io.on('connection', (socket) => {
   let currentUser = null;
 
-  socket.on('register', (name) => {
+  socket.on('register', (data) => {
+    const name = typeof data === 'string' ? data : data.name;
     if (!name) return;
     currentUser = name;
     users.set(socket.id, name);
     knownUsers.add(name);
+    if (typeof data === 'object') {
+      profiles[name] = { avatar: data.avatar || '😀', status: data.status || '' };
+      saveProfiles();
+    }
     socket.join('user:' + name);
+  });
+
+  socket.on('update_profile', ({ name, avatar, status }) => {
+    if (!name) return;
+    profiles[name] = { avatar: avatar || '😀', status: status || '' };
+    saveProfiles();
   });
 
   socket.on('change_name', ({ oldName, newName }) => {
@@ -895,20 +956,20 @@ io.on('connection', (socket) => {
     socket.emit('global_history', globalHistory);
   });
 
-  socket.on('global_message', ({ user, text, gift }) => {
+  socket.on('global_message', ({ user, text, gift, avatar, status }) => {
     if (!user || !text || !text.trim()) return;
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, user, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift };
+    const msg = { id, user, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift, avatar: avatar || '😀' };
     globalHistory.push(msg);
     if (globalHistory.length > 200) globalHistory.shift();
     saveGlobal();
     io.to('global').emit('global_message', msg);
   });
 
-  socket.on('global_image', ({ user, image }) => {
+  socket.on('global_image', ({ user, image, avatar }) => {
     if (!user || !image || !image.startsWith('data:image/')) return;
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, user, image, time: Date.now() };
+    const msg = { id, user, image, time: Date.now(), avatar: avatar || '😀' };
     globalHistory.push(msg);
     if (globalHistory.length > 100) globalHistory.shift();
     saveGlobal();
@@ -921,24 +982,24 @@ io.on('connection', (socket) => {
     socket.emit('private_history', dialogs[key] || []);
   });
 
-  socket.on('private_message', ({ a, b, text, gift }) => {
+  socket.on('private_message', ({ a, b, text, gift, avatar }) => {
     if (!a || !b || !text || !text.trim()) return;
     const key = dialogKey(a, b);
     if (!dialogs[key]) dialogs[key] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, from: a, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift };
+    const msg = { id, from: a, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift, avatar: avatar || '😀' };
     dialogs[key].push(msg);
     if (dialogs[key].length > 500) dialogs[key].shift();
     saveData();
     io.to('private:' + key).emit('private_message', msg);
   });
 
-  socket.on('private_image', ({ a, b, image }) => {
+  socket.on('private_image', ({ a, b, image, avatar }) => {
     if (!a || !b || !image || !image.startsWith('data:image/')) return;
     const key = dialogKey(a, b);
     if (!dialogs[key]) dialogs[key] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, from: a, image, time: Date.now() };
+    const msg = { id, from: a, image, time: Date.now(), avatar: avatar || '😀' };
     dialogs[key].push(msg);
     if (dialogs[key].length > 200) dialogs[key].shift();
     saveData();
@@ -960,22 +1021,22 @@ io.on('connection', (socket) => {
     socket.emit('channel_history', { channel: name, messages: channels[name] });
   });
 
-  socket.on('channel_message', ({ channel, user, text, gift }) => {
+  socket.on('channel_message', ({ channel, user, text, gift, avatar }) => {
     if (!channel || !user || !text || !text.trim()) return;
     if (!channels[channel]) channels[channel] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, channel, user, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift };
+    const msg = { id, channel, user, text: text.trim().slice(0, 2000), time: Date.now(), gift: !!gift, avatar: avatar || '😀' };
     channels[channel].push(msg);
     if (channels[channel].length > 500) channels[channel].shift();
     saveChannels();
     io.to('channel:' + channel).emit('channel_message', msg);
   });
 
-  socket.on('channel_image', ({ channel, user, image }) => {
+  socket.on('channel_image', ({ channel, user, image, avatar }) => {
     if (!channel || !user || !image || !image.startsWith('data:image/')) return;
     if (!channels[channel]) channels[channel] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, channel, user, image, time: Date.now() };
+    const msg = { id, channel, user, image, time: Date.now(), avatar: avatar || '😀' };
     channels[channel].push(msg);
     if (channels[channel].length > 200) channels[channel].shift();
     saveChannels();
@@ -1005,10 +1066,16 @@ io.on('connection', (socket) => {
 
   socket.on('get_users', () => {
     const onlineNames = new Set(Array.from(users.values()));
-    const all = Array.from(knownUsers).map(name => ({
-      name,
-      online: onlineNames.has(name)
-    }));
+    const all = Array.from(knownUsers).map(name => {
+      const p = profiles[name] || {};
+      return {
+        name,
+        online: onlineNames.has(name),
+        avatar: p.avatar || '😀',
+        status: p.status || '',
+        lastSeen: lastSeen[name] || 0
+      };
+    });
     socket.emit('users_list', all);
   });
 
@@ -1045,37 +1112,27 @@ io.on('connection', (socket) => {
 
   socket.on('call_invite', ({ from, to }) => {
     const target = findByUsername(to);
-    if (target) {
-      io.to(target[0]).emit('call_incoming', { from });
-    }
+    if (target) io.to(target[0]).emit('call_incoming', { from });
   });
 
   socket.on('call_offer', ({ to, offer }) => {
     const target = findByUsername(to);
-    if (target) {
-      io.to(target[0]).emit('call_offer', { from: currentUser, offer });
-    }
+    if (target) io.to(target[0]).emit('call_offer', { from: currentUser, offer });
   });
 
   socket.on('call_answer', ({ to, answer }) => {
     const target = findByUsername(to);
-    if (target) {
-      io.to(target[0]).emit('call_answer', { from: currentUser, answer });
-    }
+    if (target) io.to(target[0]).emit('call_answer', { from: currentUser, answer });
   });
 
   socket.on('call_ice', ({ to, candidate }) => {
     const target = findByUsername(to);
-    if (target) {
-      io.to(target[0]).emit('call_ice', { from: currentUser, candidate });
-    }
+    if (target) io.to(target[0]).emit('call_ice', { from: currentUser, candidate });
   });
 
   socket.on('call_end', ({ to }) => {
     const target = findByUsername(to);
-    if (target) {
-      io.to(target[0]).emit('call_end');
-    }
+    if (target) io.to(target[0]).emit('call_end');
     if (currentUser) {
       callsLog.push({ from: currentUser, to, time: Date.now() });
       saveCalls();
@@ -1084,17 +1141,12 @@ io.on('connection', (socket) => {
 
   socket.on('call_busy', ({ to }) => {
     const target = findByUsername(to);
-    if (target) {
-      io.to(target[0]).emit('call_busy');
-    }
+    if (target) io.to(target[0]).emit('call_busy');
   });
 
   socket.on('admin_login', (pass) => {
-    if (currentUser === ADMIN_NAME && pass === ADMIN_PASS) {
-      socket.emit('admin_ok');
-    } else {
-      socket.emit('error_msg', 'Неверный пароль');
-    }
+    if (currentUser === ADMIN_NAME && pass === ADMIN_PASS) socket.emit('admin_ok');
+    else socket.emit('error_msg', 'Неверный пароль');
   });
 
   socket.on('admin_list', () => {
@@ -1126,6 +1178,11 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    const name = users.get(socket.id);
+    if (name) {
+      lastSeen[name] = Date.now();
+      saveLastSeen();
+    }
     users.delete(socket.id);
   });
 });
