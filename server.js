@@ -163,7 +163,6 @@ input:focus { border-color: #4f46e5; }
     <div class="user-list" id="usersList"></div>
     <div class="user-list hidden" id="channelsList"></div>
   </div>
-
   <div class="screen hidden" id="screenSettings">
     <div class="user-list">
       <div class="settings-item">
