@@ -18,6 +18,8 @@ let channels = {};
 let profiles = {};
 let lastSeen = {};
 let coins = {};
+let nftOwners = {}; // { nftId: { name: [numbers] } }
+let nftCounter = {}; // { nftId: lastIssued }
 
 async function loadAll() {
   try {
@@ -31,6 +33,10 @@ async function loadAll() {
       if (row.key === 'profiles') profiles = row.value || {};
       if (row.key === 'lastseen') lastSeen = row.value || {};
       if (row.key === 'coins') coins = row.value || {};
+      if (row.key === 'nft') {
+        nftOwners = row.value?.owners || {};
+        nftCounter = row.value?.counter || {};
+      }
     });
     console.log('Loaded from Supabase');
   } catch (e) { console.log('loadAll error:', e.message); }
@@ -50,14 +56,44 @@ function saveChannels() { saveKey('channels', channels); }
 function saveProfiles() { saveKey('profiles', profiles); }
 function saveLastSeen() { saveKey('lastseen', lastSeen); }
 function saveCoins() { saveKey('coins', coins); }
+function saveNFT() { saveKey('nft', { owners: nftOwners, counter: nftCounter }); }
 
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
 const users = new Map();
 const knownUsers = new Set();
 
+const GIFTS = [
+  { id: 'heart', emoji: '❤️', name: 'Сердечко', price: 5, rarity: 'common' },
+  { id: 'cake', emoji: '🎂', name: 'Тортик', price: 10, rarity: 'common' },
+  { id: 'party', emoji: '🎉', name: 'Праздник', price: 15, rarity: 'common' },
+  { id: 'rose', emoji: '🌹', name: 'Роза', price: 20, rarity: 'rare' },
+  { id: 'pizza', emoji: '🍕', name: 'Пицца', price: 30, rarity: 'rare' },
+  { id: 'gift', emoji: '🎁', name: 'Подарок', price: 50, rarity: 'rare' },
+];
+
+const NFT_GIFTS = [
+  { id: 'crown', emoji: '💎', name: 'Алмазная корона', price: 1000, rarity: 'epic', supply: 69 },
+  { id: 'socks', emoji: '🧦', name: 'Золотые носки', price: 500, rarity: 'rare', supply: 69 },
+  { id: 'statue', emoji: '🏆', name: 'Статуэтка Рик и Морти', price: 2000, rarity: 'legendary', supply: 69 },
+  { id: 'pepe', emoji: '🧸', name: 'Плюш Пепе', price: 300, rarity: 'common', supply: 69 },
+];
+
 function dialogKey(a, b) { return [a, b].sort().join('__'); }
 function findByUsername(name) { return Array.from(users.entries()).find(([id, n]) => n === name); }
+
+function issueNFT(nftId, owner) {
+  const totalOwned = Object.values(nftOwners[nftId] || {}).reduce((s, arr) => s + arr.length, 0);
+  const maxSupply = NFT_GIFTS.find(g => g.id === nftId)?.supply || 69;
+  if (totalOwned >= maxSupply) return null;
+  nftCounter[nftId] = (nftCounter[nftId] || 0) + 1;
+  const num = nftCounter[nftId];
+  if (!nftOwners[nftId]) nftOwners[nftId] = {};
+  if (!nftOwners[nftId][owner]) nftOwners[nftId][owner] = [];
+  nftOwners[nftId][owner].push(num);
+  saveNFT();
+  return num;
+}
 
 app.get('/', (req, res) => {
   res.send(`<!DOCTYPE html>
@@ -92,10 +128,27 @@ input:focus { border-color: #4f46e5; }
 .msg-bubble { max-width: 72%; padding: 9px 13px; border-radius: 14px; font-size: 14px; word-break: break-word; position: relative; }
 .msg-row.own .msg-bubble { background: #4f46e5; }
 .msg-row.other .msg-bubble { background: #3d3d3d; }
-.msg-bubble.gift { background: linear-gradient(135deg, #f59e0b, #ef4444); padding: 14px 18px; text-align: center; }
-.msg-bubble.gift .gift-emoji { font-size: 44px; }
-.msg-bubble.gift .gift-name { font-size: 14px; font-weight: 700; margin-top: 4px; }
-.msg-bubble.gift .gift-price { font-size: 12px; opacity: .85; }
+.msg-bubble.gift { background: linear-gradient(135deg, #f59e0b, #ef4444); padding: 14px 18px; text-align: center; animation: popIn .4s; }
+.msg-bubble.gift.rarity-rare { background: linear-gradient(135deg, #3b82f6, #8b5cf6); }
+.msg-bubble.gift.rarity-epic { background: linear-gradient(135deg, #a855f7, #ec4899); }
+.msg-bubble.gift.rarity-legendary { background: linear-gradient(135deg, #f59e0b, #ef4444, #a855f7); }
+.msg-bubble.nft { background: linear-gradient(135deg, #1e293b, #4f46e5); border: 2px solid #fbbf24; animation: nftGlow 2s infinite alternate, popIn .4s; }
+.msg-bubble.nft.rarity-rare { border-color: #3b82f6; background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
+.msg-bubble.nft.rarity-epic { border-color: #c084fc; background: linear-gradient(135deg, #3b0764, #a855f7); }
+.msg-bubble.nft.rarity-legendary { border-color: #fbbf24; background: linear-gradient(135deg, #7c2d12, #ef4444, #a855f7); }
+.msg-bubble .gift-emoji { font-size: 44px; }
+.msg-bubble .gift-name { font-size: 14px; font-weight: 700; margin-top: 4px; }
+.msg-bubble .gift-price { font-size: 12px; opacity: .85; }
+.msg-bubble .nft-number { font-size: 16px; font-weight: 800; color: #fbbf24; margin-top: 4px; }
+@keyframes popIn {
+  0% { transform: scale(0.3) translateY(40px); opacity: 0; }
+  70% { transform: scale(1.1) translateY(-5px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+@keyframes nftGlow {
+  from { box-shadow: 0 0 8px #fbbf24; }
+  to { box-shadow: 0 0 20px #fbbf24; }
+}
 .msg-bubble img { max-width: 100%; border-radius: 8px; display: block; margin-top: 4px; cursor: pointer; }
 .msg-bubble .author { font-size: 11px; opacity: .7; margin-bottom: 3px; }
 .msg-bubble .time { font-size: 10px; opacity: .6; margin-top: 4px; text-align: right; }
@@ -119,6 +172,13 @@ input:focus { border-color: #4f46e5; }
 .gift-btn:hover { border-color: #f59e0b; }
 .gift-btn .g-name { font-size: 12px; font-weight: 600; }
 .gift-btn .g-price { font-size: 11px; color: #fbbf24; }
+.gift-btn.nft-card { border: 2px solid #fbbf24; background: linear-gradient(135deg, #1e293b, #4f46e5); }
+.gift-btn.nft-card.rarity-rare { border-color: #3b82f6; }
+.gift-btn.nft-card.rarity-epic { border-color: #c084fc; }
+.gift-btn.nft-card.rarity-legendary { border-color: #fbbf24; background: linear-gradient(135deg, #7c2d12, #ef4444, #a855f7); }
+.tabs-gifts { display: flex; padding: 0 16px; gap: 6px; margin-top: 8px; }
+.tabs-gifts button { flex: 1; padding: 8px; background: #1f1f1f; border: none; color: #aaa; border-radius: 10px; cursor: pointer; }
+.tabs-gifts button.active { background: #4f46e5; color: #fff; }
 .emoji-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 8px 14px; background: #0a0a0a; }
 .emoji-btn { font-size: 24px; background: none; border: none; cursor: pointer; padding: 4px; border-radius: 6px; }
 .emoji-btn:hover { background: #1f1f1f; }
@@ -137,6 +197,14 @@ input:focus { border-color: #4f46e5; }
 .tab.active { background: #4f46e5; color: #fff; }
 .channel-item { padding: 14px; background: #1f1f1f; border-radius: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
 .channel-item:hover { background: #2a2a2a; }
+.nft-item { display: flex; gap: 10px; align-items: center; padding: 12px; background: #1f1f1f; border-radius: 12px; border: 2px solid transparent; }
+.nft-item.rarity-rare { border-color: #3b82f6; }
+.nft-item.rarity-epic { border-color: #c084fc; }
+.nft-item.rarity-legendary { border-color: #fbbf24; }
+.nft-emoji { font-size: 32px; }
+.nft-info { flex: 1; }
+.nft-name { font-weight: 700; font-size: 14px; }
+.nft-number { color: #fbbf24; font-weight: 700; font-size: 12px; }
 .hidden { display: none !important; }
 .note { font-size: 12px; color: #888; text-align: center; padding: 8px; }
 </style>
@@ -145,7 +213,7 @@ input:focus { border-color: #4f46e5; }
 <div class="card">
   <div class="header">
     <h1 id="chatTitle">💬 Общий чат</h1>
-   <div class="header-btns">
+    <div class="header-btns">
       <span class="coin-badge" id="coinBadge">💰 0</span>
       <button class="icon-btn hidden" id="settingsBtn" title="Настройки">⚙️</button>
       <button class="icon-btn hidden" id="adminBtn" title="Админ-панель">🔐</button>
@@ -220,6 +288,10 @@ input:focus { border-color: #4f46e5; }
         <div class="note">+1 монета каждые 5 минут в сети</div>
       </div>
       <div class="settings-item">
+        <div class="note">🎨 Моя коллекция NFT</div>
+        <div id="myNftList" style="margin-top:8px;display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+      <div class="settings-item">
         <div class="note">Уведомления</div>
         <button class="btn btn-sm" id="notifyBtn">Включить уведомления</button>
       </div>
@@ -227,7 +299,10 @@ input:focus { border-color: #4f46e5; }
   </div>
 
   <div class="screen hidden" id="screenGifts">
-    <div class="note">Выбери подарок</div>
+    <div class="tabs-gifts">
+      <button class="active" id="giftTabNormal">🎁 Обычные</button>
+      <button id="giftTabNft">🎨 NFT</button>
+    </div>
     <div class="gift-grid" id="giftGrid"></div>
   </div>
 
@@ -264,6 +339,7 @@ let currentChannel = null;
 let adminAuthed = false;
 let typingTimer = null;
 let coinTimer = null;
+let giftTab = 'normal';
 
 let peerConnection = null;
 let localStream = null;
@@ -274,12 +350,18 @@ let incomingOffer = null;
 
 const ADMIN_NAME = 'print';
 const GIFTS = [
-  { id: 'cake', emoji: '🎂', name: 'Тортик', price: 10 },
-  { id: 'party', emoji: '🎉', name: 'Праздник', price: 15 },
-  { id: 'heart', emoji: '❤️', name: 'Сердечко', price: 5 },
-  { id: 'rose', emoji: '🌹', name: 'Роза', price: 20 },
-  { id: 'pizza', emoji: '🍕', name: 'Пицца', price: 30 },
-  { id: 'gift', emoji: '🎁', name: 'Подарок', price: 50 },
+  { id: 'heart', emoji: '❤️', name: 'Сердечко', price: 5, rarity: 'common' },
+  { id: 'cake', emoji: '🎂', name: 'Тортик', price: 10, rarity: 'common' },
+  { id: 'party', emoji: '🎉', name: 'Праздник', price: 15, rarity: 'common' },
+  { id: 'rose', emoji: '🌹', name: 'Роза', price: 20, rarity: 'rare' },
+  { id: 'pizza', emoji: '🍕', name: 'Пицца', price: 30, rarity: 'rare' },
+  { id: 'gift', emoji: '🎁', name: 'Подарок', price: 50, rarity: 'rare' },
+];
+const NFT_GIFTS = [
+  { id: 'crown', emoji: '💎', name: 'Алмазная корона', price: 1000, rarity: 'epic', supply: 69 },
+  { id: 'socks', emoji: '🧦', name: 'Золотые носки', price: 500, rarity: 'rare', supply: 69 },
+  { id: 'statue', emoji: '🏆', name: 'Статуэтка Рик и Морти', price: 2000, rarity: 'legendary', supply: 69 },
+  { id: 'pepe', emoji: '🧸', name: 'Плюш Пепе', price: 300, rarity: 'common', supply: 69 },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -342,7 +424,10 @@ function addMessage(msg, own) {
   }
   row.appendChild(av);
   const bubble = document.createElement('div');
-  bubble.className = 'msg-bubble ' + (msg.gift ? 'gift' : '');
+  let cls = 'msg-bubble ';
+  if (msg.nft) cls += 'nft rarity-' + (msg.rarity || 'common') + ' ';
+  else if (msg.gift) cls += 'gift rarity-' + (msg.rarity || 'common') + ' ';
+  bubble.className = cls;
   bubble.dataset.msgId = msg.id || '';
   if (!own) {
     const a = document.createElement('div');
@@ -350,7 +435,24 @@ function addMessage(msg, own) {
     a.textContent = msg.user + (msg.status ? ' — ' + msg.status : '');
     bubble.appendChild(a);
   }
-  if (msg.gift) {
+  if (msg.nft) {
+    const emoji = document.createElement('div');
+    emoji.className = 'gift-emoji';
+    emoji.textContent = msg.text;
+    bubble.appendChild(emoji);
+    const name = document.createElement('div');
+    name.className = 'gift-name';
+    name.textContent = msg.giftName;
+    bubble.appendChild(name);
+    const num = document.createElement('div');
+    num.className = 'nft-number';
+    num.textContent = '#' + msg.nftNumber + ' / ' + msg.supply;
+    bubble.appendChild(num);
+    const price = document.createElement('div');
+    price.className = 'gift-price';
+    price.textContent = '💰 ' + (msg.giftPrice || 0);
+    bubble.appendChild(price);
+  } else if (msg.gift) {
     const emoji = document.createElement('div');
     emoji.className = 'gift-emoji';
     emoji.textContent = msg.text;
@@ -438,14 +540,11 @@ $('loginBtn').addEventListener('click', () => {
   socket.emit('register', { name: myName, avatar: myAvatar, status: myStatus });
   joinGlobal();
   if (coinTimer) clearInterval(coinTimer);
-  coinTimer = setInterval(() => {
-    socket.emit('add_coin', myName);
-  }, 5 * 60 * 1000);
+  coinTimer = setInterval(() => { socket.emit('add_coin', myName); }, 5 * 60 * 1000);
 });
 
 $('sendBtn').addEventListener('click', sendMessage);
 $('msgInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendMessage(); });
-
 $('msgInput').addEventListener('input', () => {
   if (!myName) return;
   if (currentMode === 'global') socket.emit('typing', { user: myName, target: 'global' });
@@ -466,7 +565,6 @@ function sendMessage() {
 }
 
 $('emojiBtn').addEventListener('click', () => { $('emojiGrid').classList.toggle('hidden'); });
-
 document.querySelectorAll('.emoji-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     $('msgInput').value += btn.textContent;
@@ -475,22 +573,31 @@ document.querySelectorAll('.emoji-btn').forEach(btn => {
 });
 
 $('giftBtn').addEventListener('click', () => { renderGifts(); show('screenGifts'); });
+$('giftTabNormal').addEventListener('click', () => { giftTab = 'normal'; $('giftTabNormal').classList.add('active'); $('giftTabNft').classList.remove('active'); renderGifts(); });
+$('giftTabNft').addEventListener('click', () => { giftTab = 'nft'; $('giftTabNft').classList.add('active'); $('giftTabNormal').classList.remove('active'); renderGifts(); });
 
 function renderGifts() {
   const grid = $('giftGrid');
   grid.innerHTML = '';
-  GIFTS.forEach(g => {
+  const list = giftTab === 'normal' ? GIFTS : NFT_GIFTS;
+  list.forEach(g => {
     const btn = document.createElement('button');
-    btn.className = 'gift-btn';
-    btn.innerHTML = '<span>' + g.emoji + '</span><span class="g-name">' + g.name + '</span><span class="g-price">💰 ' + g.price + '</span>';
+    btn.className = 'gift-btn' + (giftTab === 'nft' ? ' nft-card rarity-' + g.rarity : '');
+    btn.innerHTML = '<span>' + g.emoji + '</span><span class="g-name">' + g.name + '</span><span class="g-price">💰 ' + g.price + '</span>' + (giftTab === 'nft' ? '<span class="g-price">тираж ' + g.supply + '</span>' : '');
     btn.addEventListener('click', () => {
       if (myName !== ADMIN_NAME && myCoins < g.price) {
         alert('Не хватает монет! Нужно ' + g.price);
         return;
       }
-      if (currentMode === 'global') socket.emit('global_gift', { user: myName, gift: g, avatar: myAvatar });
-      else if (currentMode === 'private') socket.emit('private_gift', { a: myName, b: currentPartner, gift: g, avatar: myAvatar });
-      else if (currentMode === 'channel') socket.emit('channel_gift', { channel: currentChannel, user: myName, gift: g, avatar: myAvatar });
+      if (giftTab === 'normal') {
+        if (currentMode === 'global') socket.emit('global_gift', { user: myName, gift: g, avatar: myAvatar });
+        else if (currentMode === 'private') socket.emit('private_gift', { a: myName, b: currentPartner, gift: g, avatar: myAvatar });
+        else if (currentMode === 'channel') socket.emit('channel_gift', { channel: currentChannel, user: myName, gift: g, avatar: myAvatar });
+      } else {
+        if (currentMode === 'global') socket.emit('global_nft', { user: myName, nft: g, avatar: myAvatar });
+        else if (currentMode === 'private') socket.emit('private_nft', { a: myName, b: currentPartner, nft: g, avatar: myAvatar });
+        else if (currentMode === 'channel') socket.emit('channel_nft', { channel: currentChannel, user: myName, nft: g, avatar: myAvatar });
+      }
       show('screenChat');
     });
     grid.appendChild(btn);
@@ -501,11 +608,7 @@ $('imgBtn').addEventListener('click', () => $('fileInput').click());
 $('fileInput').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  if (file.size > 500 * 1024) {
-    alert('Картинка слишком большая (макс. 500 КБ)');
-    e.target.value = '';
-    return;
-  }
+  if (file.size > 500 * 1024) { alert('Картинка слишком большая (макс. 500 КБ)'); e.target.value = ''; return; }
   const reader = new FileReader();
   reader.onload = () => {
     if (currentMode === 'global') socket.emit('global_image', { user: myName, image: reader.result, avatar: myAvatar });
@@ -517,35 +620,21 @@ $('fileInput').addEventListener('change', (e) => {
 });
 
 $('callBtn').addEventListener('click', () => {
-  if (currentMode !== 'private' || !currentPartner) {
-    alert('Звонки доступны только в личном чате');
-    return;
-  }
+  if (currentMode !== 'private' || !currentPartner) { alert('Звонки доступны только в личном чате'); return; }
   startCall(currentPartner, true);
 });
-
 $('acceptCallBtn').addEventListener('click', () => acceptCall());
 $('declineCallBtn').addEventListener('click', () => endCall(true));
 
-$('searchBtn').addEventListener('click', () => {
-  socket.emit('get_users');
-  socket.emit('get_channels');
-  show('screenUsers');
-});
-
+$('searchBtn').addEventListener('click', () => { socket.emit('get_users'); socket.emit('get_channels'); show('screenUsers'); });
 $('tabUsers').addEventListener('click', () => {
-  $('tabUsers').classList.add('active');
-  $('tabChannels').classList.remove('active');
-  $('usersList').classList.remove('hidden');
-  $('channelsList').classList.add('hidden');
+  $('tabUsers').classList.add('active'); $('tabChannels').classList.remove('active');
+  $('usersList').classList.remove('hidden'); $('channelsList').classList.add('hidden');
   $('userSearchInput').placeholder = 'Поиск по имени...';
 });
-
 $('tabChannels').addEventListener('click', () => {
-  $('tabChannels').classList.add('active');
-  $('tabUsers').classList.remove('active');
-  $('channelsList').classList.remove('hidden');
-  $('usersList').classList.add('hidden');
+  $('tabChannels').classList.add('active'); $('tabUsers').classList.remove('active');
+  $('channelsList').classList.remove('hidden'); $('usersList').classList.add('hidden');
   $('userSearchInput').placeholder = 'Поиск по каналам...';
 });
 
@@ -554,6 +643,7 @@ $('settingsBtn').addEventListener('click', () => {
   $('newNameInput').value = myName;
   $('statusInput').value = myStatus;
   updateCoinBadge();
+  socket.emit('get_my_nfts', myName);
   show('screenSettings');
 });
 
@@ -586,12 +676,8 @@ $('saveStatusBtn').addEventListener('click', () => {
 });
 
 $('notifyBtn').addEventListener('click', () => {
-  if ('Notification' in window) {
-    Notification.requestPermission().then(p => {
-      if (p === 'granted') alert('Уведомления включены!');
-      else alert('Уведомления не разрешены');
-    });
-  } else alert('Браузер не поддерживает уведомления');
+  if ('Notification' in window) Notification.requestPermission().then(p => alert(p === 'granted' ? 'Уведомления включены!' : 'Уведомления не разрешены'));
+  else alert('Браузер не поддерживает уведомления');
 });
 
 $('backBtn').addEventListener('click', () => joinGlobal());
@@ -599,52 +685,29 @@ $('backBtn').addEventListener('click', () => joinGlobal());
 $('userSearchInput').addEventListener('input', (e) => {
   const q = e.target.value.toLowerCase();
   if ($('tabChannels').classList.contains('active')) {
-    document.querySelectorAll('.channel-item').forEach(el => {
-      el.style.display = el.dataset.name.includes(q) ? '' : 'none';
-    });
+    document.querySelectorAll('.channel-item').forEach(el => { el.style.display = el.dataset.name.includes(q) ? '' : 'none'; });
   } else {
-    document.querySelectorAll('.user-item').forEach(el => {
-      el.style.display = el.dataset.name.includes(q) ? '' : 'none';
-    });
+    document.querySelectorAll('.user-item').forEach(el => { el.style.display = el.dataset.name.includes(q) ? '' : 'none'; });
   }
 });
 
 $('adminBtn').addEventListener('click', () => {
   if (adminAuthed) {
-    socket.emit('admin_list');
-    show('screenAdmin');
-    $('adminPassScreen').classList.add('hidden');
-    $('adminList').classList.remove('hidden');
-    $('adminMessages').classList.add('hidden');
+    socket.emit('admin_list'); show('screenAdmin');
+    $('adminPassScreen').classList.add('hidden'); $('adminList').classList.remove('hidden'); $('adminMessages').classList.add('hidden');
     return;
   }
   show('screenAdmin');
-  $('adminPassScreen').classList.remove('hidden');
-  $('adminList').classList.add('hidden');
-  $('adminMessages').classList.add('hidden');
+  $('adminPassScreen').classList.remove('hidden'); $('adminList').classList.add('hidden'); $('adminMessages').classList.add('hidden');
 });
-
-$('adminLoginBtn').addEventListener('click', () => {
-  socket.emit('admin_login', $('adminPassInput').value);
-});
-
-$('adminPassInput').addEventListener('keydown', e => {
-  if (e.key === 'Enter') $('adminLoginBtn').click();
-});
+$('adminLoginBtn').addEventListener('click', () => socket.emit('admin_login', $('adminPassInput').value));
+$('adminPassInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('adminLoginBtn').click(); });
 
 function createPeerConnection(partner) {
-  const config = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-  const pc = new RTCPeerConnection(config);
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
   localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-  pc.ontrack = (event) => {
-    const audio = new Audio();
-    audio.srcObject = event.streams[0];
-    audio.play();
-    $('callStatus').textContent = 'Разговор идёт';
-  };
-  pc.onicecandidate = (event) => {
-    if (event.candidate) socket.emit('call_ice', { to: partner, candidate: event.candidate });
-  };
+  pc.ontrack = (event) => { const audio = new Audio(); audio.srcObject = event.streams[0]; audio.play(); $('callStatus').textContent = 'Разговор идёт'; };
+  pc.onicecandidate = (event) => { if (event.candidate) socket.emit('call_ice', { to: partner, candidate: event.candidate }); };
   return pc;
 }
 
@@ -654,13 +717,8 @@ async function startCall(partner, isCaller) {
   $('callStatus').textContent = isCaller ? 'Вызов...' : 'Входящий звонок';
   $('callOverlay').classList.remove('hidden');
   $('acceptCallBtn').classList.toggle('hidden', isCaller);
-  try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-  } catch (e) {
-    alert('Нужен доступ к микрофону');
-    endCall(true);
-    return;
-  }
+  try { localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
+  catch (e) { alert('Нужен доступ к микрофону'); endCall(true); return; }
   if (isCaller) {
     peerConnection = createPeerConnection(partner);
     const offer = await peerConnection.createOffer();
@@ -671,19 +729,11 @@ async function startCall(partner, isCaller) {
 }
 
 async function acceptCall() {
-  if (!incomingOffer) {
-    alert('Нет входящего предложения');
-    return;
-  }
+  if (!incomingOffer) { alert('Нет входящего предложения'); return; }
   $('acceptCallBtn').classList.add('hidden');
   $('callStatus').textContent = 'Подключение...';
-  try {
-    localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-  } catch (e) {
-    alert('Нужен доступ к микрофону');
-    endCall(true);
-    return;
-  }
+  try { localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); }
+  catch (e) { alert('Нужен доступ к микрофону'); endCall(true); return; }
   peerConnection = createPeerConnection(currentCallPartner);
   await peerConnection.setRemoteDescription(new RTCSessionDescription(incomingOffer));
   const answer = await peerConnection.createAnswer();
@@ -693,18 +743,9 @@ async function acceptCall() {
 
 function endCall(notifyPartner) {
   if (notifyPartner && currentCallPartner) socket.emit('call_end', { to: currentCallPartner });
-  if (peerConnection) {
-    peerConnection.close();
-    peerConnection = null;
-  }
-  if (localStream) {
-    localStream.getTracks().forEach(t => t.stop());
-    localStream = null;
-  }
-  if (callTimer) {
-    clearInterval(callTimer);
-    callTimer = null;
-  }
+  if (peerConnection) { peerConnection.close(); peerConnection = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  if (callTimer) { clearInterval(callTimer); callTimer = null; }
   $('callOverlay').classList.add('hidden');
   $('acceptCallBtn').classList.add('hidden');
   currentCallPartner = null;
@@ -712,22 +753,14 @@ function endCall(notifyPartner) {
 }
 
 socket.on('call_incoming', ({ from }) => {
-  if (currentCallPartner) {
-    socket.emit('call_busy', { to: from });
-    return;
-  }
+  if (currentCallPartner) { socket.emit('call_busy', { to: from }); return; }
   currentCallPartner = from;
   $('callName').textContent = from;
   $('callStatus').textContent = 'Входящий звонок';
   $('callOverlay').classList.remove('hidden');
   $('acceptCallBtn').classList.remove('hidden');
 });
-
-socket.on('call_offer', async ({ from, offer }) => {
-  incomingOffer = offer;
-  $('callStatus').textContent = 'Входящий звонок';
-});
-
+socket.on('call_offer', ({ from, offer }) => { incomingOffer = offer; $('callStatus').textContent = 'Входящий звонок'; });
 socket.on('call_answer', async ({ from, answer }) => {
   if (!peerConnection) return;
   await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
@@ -735,66 +768,40 @@ socket.on('call_answer', async ({ from, answer }) => {
   callStartTime = Date.now();
   callTimer = setInterval(() => {
     const sec = Math.floor((Date.now() - callStartTime) / 1000);
-    const m = String(Math.floor(sec / 60)).padStart(2, '0');
-    const s = String(sec % 60).padStart(2, '0');
-    $('callStatus').textContent = m + ':' + s;
+    $('callStatus').textContent = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
   }, 1000);
 });
-
-socket.on('call_ice', async ({ candidate }) => {
-  if (!peerConnection) return;
-  try { await peerConnection.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) {}
-});
-
+socket.on('call_ice', async ({ candidate }) => { if (peerConnection) try { await peerConnection.addIceCandidate(new RTCIceCandidate(candidate)); } catch (e) {} });
 socket.on('call_end', () => endCall(false));
-socket.on('call_busy', () => {
-  alert('Абонент занят');
-  endCall(false);
-});
+socket.on('call_busy', () => { alert('Абонент занят'); endCall(false); });
 
-socket.on('coins_update', (val) => {
-  myCoins = val;
-  updateCoinBadge();
-});
+socket.on('coins_update', (val) => { myCoins = val; updateCoinBadge(); });
 
-socket.on('global_history', (list) => {
-  $('messages').innerHTML = '';
-  list.forEach(m => addMessage(m, m.user === myName));
-});
-
-socket.on('global_message', (m) => {
-  if (currentMode === 'global') addMessage(m, m.user === myName);
-});
-
-socket.on('global_image', (m) => {
-  if (currentMode === 'global') addMessage(m, m.user === myName);
-});
-
-socket.on('private_history', (list) => {
-  $('messages').innerHTML = '';
-  list.forEach(m => addMessage({ id: m.id, user: m.from, text: m.text, time: m.time, gift: m.gift, image: m.image, avatar: m.avatar }, m.from === myName));
-});
-
-socket.on('private_message', (m) => {
-  if (currentMode === 'private') {
-    addMessage({ id: m.id, user: m.from, text: m.text, time: m.time, gift: m.gift, image: m.image, avatar: m.avatar }, m.from === myName);
+socket.on('my_nfts', (list) => {
+  const el = $('myNftList');
+  el.innerHTML = '';
+  if (!list || !list.length) {
+    el.innerHTML = '<div class="note">Пока нет NFT</div>';
+    return;
   }
+  list.forEach(item => {
+    const div = document.createElement('div');
+    div.className = 'nft-item rarity-' + item.rarity;
+    div.innerHTML = '<div class="nft-emoji">' + item.emoji + '</div><div class="nft-info"><div class="nft-name">' + item.name + '</div><div class="nft-number">#' + item.numbers.join(', #') + '</div></div>';
+    el.appendChild(div);
+  });
 });
 
+socket.on('global_history', (list) => { $('messages').innerHTML = ''; list.forEach(m => addMessage(m, m.user === myName)); });
+socket.on('global_message', (m) => { if (currentMode === 'global') addMessage(m, m.user === myName); });
+socket.on('global_image', (m) => { if (currentMode === 'global') addMessage(m, m.user === myName); });
+socket.on('private_history', (list) => { $('messages').innerHTML = ''; list.forEach(m => addMessage({ ...m, user: m.from }, m.from === myName)); });
+socket.on('private_message', (m) => { if (currentMode === 'private') addMessage({ ...m, user: m.from }, m.from === myName); });
 socket.on('channel_history', ({ channel, messages }) => {
-  if (currentMode === 'channel' && currentChannel === channel) {
-    $('messages').innerHTML = '';
-    messages.forEach(m => addMessage(m, m.user === myName));
-  }
+  if (currentMode === 'channel' && currentChannel === channel) { $('messages').innerHTML = ''; messages.forEach(m => addMessage(m, m.user === myName)); }
 });
-
-socket.on('channel_message', (m) => {
-  if (currentMode === 'channel' && currentChannel === m.channel) addMessage(m, m.user === myName);
-});
-
-socket.on('channel_image', (m) => {
-  if (currentMode === 'channel' && currentChannel === m.channel) addMessage(m, m.user === myName);
-});
+socket.on('channel_message', (m) => { if (currentMode === 'channel' && currentChannel === m.channel) addMessage(m, m.user === myName); });
+socket.on('channel_image', (m) => { if (currentMode === 'channel' && currentChannel === m.channel) addMessage(m, m.user === myName); });
 
 socket.on('users_list', (list) => {
   const el = $('usersList');
@@ -848,7 +855,6 @@ socket.on('typing', ({ user, target }) => {
   else if (currentMode === 'private') $('typingIndicator').textContent = 'печатает...';
   else if (currentMode === 'channel') $('typingIndicator').textContent = user + ' печатает...';
 });
-
 socket.on('stop_typing', () => { $('typingIndicator').textContent = ''; });
 
 socket.on('admin_ok', () => {
@@ -958,8 +964,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('add_coin', (name) => {
-    if (!name) return;
-    if (name === ADMIN_NAME) return;
+    if (!name || name === ADMIN_NAME) return;
     coins[name] = (coins[name] || 0) + 1;
     saveCoins();
     const target = findByUsername(name);
@@ -981,11 +986,7 @@ io.on('connection', (socket) => {
     socket.join('user:' + newName);
   });
 
-  socket.on('join_global', (name) => {
-    currentUser = name;
-    socket.join('global');
-    socket.emit('global_history', globalHistory);
-  });
+  socket.on('join_global', (name) => { currentUser = name; socket.join('global'); socket.emit('global_history', globalHistory); });
 
   socket.on('global_message', ({ user, text, gift, avatar }) => {
     if (!user || !text || !text.trim()) return;
@@ -1010,16 +1011,27 @@ io.on('connection', (socket) => {
   socket.on('global_gift', ({ user, gift, avatar }) => {
     if (!user || !gift) return;
     if (user !== ADMIN_NAME) {
-      if ((coins[user] || 0) < gift.price) {
-        socket.emit('error_msg', 'Не хватает монет');
-        return;
-      }
-      coins[user] -= gift.price;
-      saveCoins();
-      socket.emit('coins_update', coins[user]);
+      if ((coins[user] || 0) < gift.price) { socket.emit('error_msg', 'Не хватает монет'); return; }
+      coins[user] -= gift.price; saveCoins(); socket.emit('coins_update', coins[user]);
     }
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, user, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, user, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
+    globalHistory.push(msg);
+    if (globalHistory.length > 200) globalHistory.shift();
+    saveGlobal();
+    io.to('global').emit('global_message', msg);
+  });
+
+  socket.on('global_nft', ({ user, nft, avatar }) => {
+    if (!user || !nft) return;
+    if (user !== ADMIN_NAME) {
+      if ((coins[user] || 0) < nft.price) { socket.emit('error_msg', 'Не хватает монет'); return; }
+      coins[user] -= nft.price; saveCoins(); socket.emit('coins_update', coins[user]);
+    }
+    const num = issueNFT(nft.id, user);
+    if (!num) { socket.emit('error_msg', 'Тираж закончился'); return; }
+    const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const msg = { id, user, text: nft.emoji, nft: true, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
     globalHistory.push(msg);
     if (globalHistory.length > 200) globalHistory.shift();
     saveGlobal();
@@ -1059,18 +1071,31 @@ io.on('connection', (socket) => {
   socket.on('private_gift', ({ a, b, gift, avatar }) => {
     if (!a || !b || !gift) return;
     if (a !== ADMIN_NAME) {
-      if ((coins[a] || 0) < gift.price) {
-        socket.emit('error_msg', 'Не хватает монет');
-        return;
-      }
-      coins[a] -= gift.price;
-      saveCoins();
-      socket.emit('coins_update', coins[a]);
+      if ((coins[a] || 0) < gift.price) { socket.emit('error_msg', 'Не хватает монет'); return; }
+      coins[a] -= gift.price; saveCoins(); socket.emit('coins_update', coins[a]);
     }
     const key = dialogKey(a, b);
     if (!dialogs[key]) dialogs[key] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, from: a, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, from: a, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
+    dialogs[key].push(msg);
+    if (dialogs[key].length > 500) dialogs[key].shift();
+    saveData();
+    io.to('private:' + key).emit('private_message', msg);
+  });
+
+  socket.on('private_nft', ({ a, b, nft, avatar }) => {
+    if (!a || !b || !nft) return;
+    if (a !== ADMIN_NAME) {
+      if ((coins[a] || 0) < nft.price) { socket.emit('error_msg', 'Не хватает монет'); return; }
+      coins[a] -= nft.price; saveCoins(); socket.emit('coins_update', coins[a]);
+    }
+    const num = issueNFT(nft.id, a);
+    if (!num) { socket.emit('error_msg', 'Тираж закончился'); return; }
+    const key = dialogKey(a, b);
+    if (!dialogs[key]) dialogs[key] = [];
+    const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const msg = { id, from: a, text: nft.emoji, nft: true, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
     dialogs[key].push(msg);
     if (dialogs[key].length > 500) dialogs[key].shift();
     saveData();
@@ -1117,52 +1142,60 @@ io.on('connection', (socket) => {
   socket.on('channel_gift', ({ channel, user, gift, avatar }) => {
     if (!channel || !user || !gift) return;
     if (user !== ADMIN_NAME) {
-      if ((coins[user] || 0) < gift.price) {
-        socket.emit('error_msg', 'Не хватает монет');
-        return;
-      }
-      coins[user] -= gift.price;
-      saveCoins();
-      socket.emit('coins_update', coins[user]);
+      if ((coins[user] || 0) < gift.price) { socket.emit('error_msg', 'Не хватает монет'); return; }
+      coins[user] -= gift.price; saveCoins(); socket.emit('coins_update', coins[user]);
     }
     if (!channels[channel]) channels[channel] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, channel, user, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, channel, user, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
     channels[channel].push(msg);
     if (channels[channel].length > 500) channels[channel].shift();
     saveChannels();
     io.to('channel:' + channel).emit('channel_message', msg);
   });
 
-  socket.on('get_channels', () => {
-    socket.emit('channels_list', Object.keys(channels).map(n => ({ name: n })));
+  socket.on('channel_nft', ({ channel, user, nft, avatar }) => {
+    if (!channel || !user || !nft) return;
+    if (user !== ADMIN_NAME) {
+      if ((coins[user] || 0) < nft.price) { socket.emit('error_msg', 'Не хватает монет'); return; }
+      coins[user] -= nft.price; saveCoins(); socket.emit('coins_update', coins[user]);
+    }
+    const num = issueNFT(nft.id, user);
+    if (!num) { socket.emit('error_msg', 'Тираж закончился'); return; }
+    if (!channels[channel]) channels[channel] = [];
+    const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    const msg = { id, channel, user, text: nft.emoji, nft: true, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
+    channels[channel].push(msg);
+    if (channels[channel].length > 500) channels[channel].shift();
+    saveChannels();
+    io.to('channel:' + channel).emit('channel_message', msg);
   });
+
+  socket.on('get_my_nfts', (name) => {
+    if (!name) return;
+    const list = [];
+    NFT_GIFTS.forEach(g => {
+      const owned = (nftOwners[g.id] || {})[name];
+      if (owned && owned.length) list.push({ id: g.id, emoji: g.emoji, name: g.name, rarity: g.rarity, numbers: owned });
+    });
+    socket.emit('my_nfts', list);
+  });
+
+  socket.on('get_channels', () => { socket.emit('channels_list', Object.keys(channels).map(n => ({ name: n }))); });
 
   socket.on('typing', ({ user, target, partner, channel }) => {
     if (!user) return;
     if (target === 'global') socket.to('global').emit('typing', { user, target: 'global' });
-    else if (target === 'private' && partner) {
-      const key = dialogKey(user, partner);
-      socket.to('private:' + key).emit('typing', { user, target: 'private' });
-    } else if (target === 'channel' && channel) socket.to('channel:' + channel).emit('typing', { user, target: 'channel' });
+    else if (target === 'private' && partner) { const key = dialogKey(user, partner); socket.to('private:' + key).emit('typing', { user, target: 'private' }); }
+    else if (target === 'channel' && channel) socket.to('channel:' + channel).emit('typing', { user, target: 'channel' });
   });
-
-  socket.on('stop_typing', () => {
-    socket.emit('stop_typing');
-    io.emit('stop_typing');
-  });
+  socket.on('stop_typing', () => { socket.emit('stop_typing'); io.emit('stop_typing'); });
 
   socket.on('get_users', () => {
     const onlineNames = new Set(Array.from(users.values()));
     const all = Array.from(knownUsers).map(name => {
       const p = profiles[name] || {};
-      return {
-        name,
-        online: onlineNames.has(name),
-        avatar: p.avatar || '😀',
-        status: p.status || '',
-        lastSeen: lastSeen[name] || 0
-      };
+      return { name, online: onlineNames.has(name), avatar: p.avatar || '😀', status: p.status || '', lastSeen: lastSeen[name] || 0 };
     });
     socket.emit('users_list', all);
   });
@@ -1171,66 +1204,28 @@ io.on('connection', (socket) => {
     if (currentUser !== ADMIN_NAME) return;
     if (mode === 'global') {
       const idx = globalHistory.findIndex(m => m.id === id);
-      if (idx !== -1) {
-        globalHistory.splice(idx, 1);
-        saveGlobal();
-        io.to('global').emit('message_deleted', { id });
-      }
+      if (idx !== -1) { globalHistory.splice(idx, 1); saveGlobal(); io.to('global').emit('message_deleted', { id }); }
     } else if (mode === 'channel' && key) {
       const channelName = key.replace('channel:', '');
       if (channels[channelName]) {
         const idx = channels[channelName].findIndex(m => m.id === id);
-        if (idx !== -1) {
-          channels[channelName].splice(idx, 1);
-          saveChannels();
-          io.to('channel:' + channelName).emit('message_deleted', { id });
-        }
+        if (idx !== -1) { channels[channelName].splice(idx, 1); saveChannels(); io.to('channel:' + channelName).emit('message_deleted', { id }); }
       }
-    } else if (key) {
-      if (dialogs[key]) {
-        const idx = dialogs[key].findIndex(m => m.id === id);
-        if (idx !== -1) {
-          dialogs[key].splice(idx, 1);
-          saveData();
-          io.to('private:' + key).emit('message_deleted', { id });
-        }
-      }
+    } else if (key && dialogs[key]) {
+      const idx = dialogs[key].findIndex(m => m.id === id);
+      if (idx !== -1) { dialogs[key].splice(idx, 1); saveData(); io.to('private:' + key).emit('message_deleted', { id }); }
     }
   });
 
-  socket.on('call_invite', ({ from, to }) => {
-    const target = findByUsername(to);
-    if (target) io.to(target[0]).emit('call_incoming', { from });
-  });
-
-  socket.on('call_offer', ({ to, offer }) => {
-    const target = findByUsername(to);
-    if (target) io.to(target[0]).emit('call_offer', { from: currentUser, offer });
-  });
-
-  socket.on('call_answer', ({ to, answer }) => {
-    const target = findByUsername(to);
-    if (target) io.to(target[0]).emit('call_answer', { from: currentUser, answer });
-  });
-
-  socket.on('call_ice', ({ to, candidate }) => {
-    const target = findByUsername(to);
-    if (target) io.to(target[0]).emit('call_ice', { from: currentUser, candidate });
-  });
-
+  socket.on('call_invite', ({ from, to }) => { const t = findByUsername(to); if (t) io.to(t[0]).emit('call_incoming', { from }); });
+  socket.on('call_offer', ({ to, offer }) => { const t = findByUsername(to); if (t) io.to(t[0]).emit('call_offer', { from: currentUser, offer }); });
+  socket.on('call_answer', ({ to, answer }) => { const t = findByUsername(to); if (t) io.to(t[0]).emit('call_answer', { from: currentUser, answer }); });
+  socket.on('call_ice', ({ to, candidate }) => { const t = findByUsername(to); if (t) io.to(t[0]).emit('call_ice', { from: currentUser, candidate }); });
   socket.on('call_end', ({ to }) => {
-    const target = findByUsername(to);
-    if (target) io.to(target[0]).emit('call_end');
-    if (currentUser) {
-      callsLog.push({ from: currentUser, to, time: Date.now() });
-      saveCalls();
-    }
+    const t = findByUsername(to); if (t) io.to(t[0]).emit('call_end');
+    if (currentUser) { callsLog.push({ from: currentUser, to, time: Date.now() }); saveCalls(); }
   });
-
-  socket.on('call_busy', ({ to }) => {
-    const target = findByUsername(to);
-    if (target) io.to(target[0]).emit('call_busy');
-  });
+  socket.on('call_busy', ({ to }) => { const t = findByUsername(to); if (t) io.to(t[0]).emit('call_busy'); });
 
   socket.on('admin_login', (pass) => {
     if (currentUser === ADMIN_NAME && pass === ADMIN_PASS) socket.emit('admin_ok');
@@ -1240,37 +1235,22 @@ io.on('connection', (socket) => {
   socket.on('admin_list', () => {
     const list = [];
     list.push({ key: 'global', title: 'Общий чат', count: globalHistory.length });
-    Object.keys(dialogs).forEach(key => {
-      const [a, b] = key.split('__');
-      list.push({ key, title: a + ' ↔ ' + b, count: dialogs[key].length });
-    });
-    Object.keys(channels).forEach(name => {
-      list.push({ key: 'channel:' + name, title: '📢 ' + name, count: channels[name].length });
-    });
+    Object.keys(dialogs).forEach(key => { const [a, b] = key.split('__'); list.push({ key, title: a + ' ↔ ' + b, count: dialogs[key].length }); });
+    Object.keys(channels).forEach(name => { list.push({ key: 'channel:' + name, title: '📢 ' + name, count: channels[name].length }); });
     list.push({ key: 'calls', title: '📞 Журнал звонков', count: callsLog.length });
     socket.emit('admin_dialogs', list);
   });
 
   socket.on('admin_read', (key) => {
-    if (key === 'global') {
-      socket.emit('admin_dialog_content', { title: 'Общий чат', messages: globalHistory });
-    } else if (key === 'calls') {
-      socket.emit('admin_dialog_content', { title: '📞 Журнал звонков', messages: callsLog.map(c => ({ from: c.from, text: '→ ' + c.to, time: c.time })) });
-    } else if (key.startsWith('channel:')) {
-      const channelName = key.replace('channel:', '');
-      socket.emit('admin_dialog_content', { title: '📢 ' + channelName, messages: channels[channelName] || [] });
-    } else {
-      const [a, b] = key.split('__');
-      socket.emit('admin_dialog_content', { title: a + ' ↔ ' + b, messages: dialogs[key] || [] });
-    }
+    if (key === 'global') socket.emit('admin_dialog_content', { title: 'Общий чат', messages: globalHistory });
+    else if (key === 'calls') socket.emit('admin_dialog_content', { title: '📞 Журнал звонков', messages: callsLog.map(c => ({ from: c.from, text: '→ ' + c.to, time: c.time })) });
+    else if (key.startsWith('channel:')) { const n = key.replace('channel:', ''); socket.emit('admin_dialog_content', { title: '📢 ' + n, messages: channels[n] || [] }); }
+    else { const [a, b] = key.split('__'); socket.emit('admin_dialog_content', { title: a + ' ↔ ' + b, messages: dialogs[key] || [] }); }
   });
 
   socket.on('disconnect', () => {
     const name = users.get(socket.id);
-    if (name) {
-      lastSeen[name] = Date.now();
-      saveLastSeen();
-    }
+    if (name) { lastSeen[name] = Date.now(); saveLastSeen(); }
     users.delete(socket.id);
   });
 });
