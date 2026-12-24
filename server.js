@@ -145,7 +145,7 @@ input:focus { border-color: #4f46e5; }
 <div class="card">
   <div class="header">
     <h1 id="chatTitle">💬 Общий чат</h1>
-    <div class="header-btns">
+   <div class="header-btns">
       <span class="coin-badge" id="coinBadge">💰 0</span>
       <button class="icon-btn hidden" id="settingsBtn" title="Настройки">⚙️</button>
       <button class="icon-btn hidden" id="adminBtn" title="Админ-панель">🔐</button>
