@@ -205,6 +205,15 @@ input:focus { border-color: #8b5cf6; }
 .nft-info { flex: 1; }
 .nft-name { font-weight: 800; font-size: 14px; }
 .nft-number { color: #fbbf24; font-weight: 800; font-size: 12px; margin-top: 2px; }
+.profile-screen { flex: 1; display: flex; flex-direction: column; overflow-y: auto; padding: 24px 20px; gap: 16px; }
+.profile-avatar { width: 96px; height: 96px; border-radius: 50%; background: #2c2c45; display: flex; align-items: center; justify-content: center; font-size: 52px; margin: 0 auto; box-shadow: 0 0 0 4px rgba(139,92,246,.6), 0 8px 30px rgba(0,0,0,.5); overflow: hidden; }
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profile-name { font-size: 24px; font-weight: 800; text-align: center; }
+.profile-status { font-size: 14px; color: #aaa; text-align: center; }
+.profile-section-title { font-size: 13px; font-weight: 700; color: #bbb; margin-top: 12px; letter-spacing: .5px; text-transform: uppercase; }
+.attach-panel { display: none; position: absolute; left: 8px; right: 8px; bottom: 64px; background: #1e1e34; border-radius: 16px; padding: 10px; gap: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.6); z-index: 50; justify-content: space-around; }
+.attach-panel.open { display: flex; }
+.attach-panel .icon-btn { width: 44px; height: 44px; font-size: 22px; }
 .hidden { display: none !important; }
 .note { font-size: 12px; color: #888; text-align: center; padding: 8px; }
 .messages::-webkit-scrollbar { width: 6px; }
@@ -239,13 +248,16 @@ input:focus { border-color: #8b5cf6; }
       <button class="emoji-btn">😎</button><button class="emoji-btn">😢</button><button class="emoji-btn">😡</button><button class="emoji-btn">🤔</button><button class="emoji-btn">👏</button><button class="emoji-btn">🙏</button>
     </div>
     <div class="input-row">
+      <button class="icon-btn" id="attachBtn" title="Прикрепить">＋</button>
+      <input type="text" id="msgInput" placeholder="Напиши сообщение..." />
+      <button class="btn btn-sm" id="sendBtn">→</button>
+    </div>
+    <div class="attach-panel" id="attachPanel">
       <button class="icon-btn" id="callBtn" title="Позвонить">📞</button>
       <button class="icon-btn" id="emojiBtn" title="Эмодзи">😀</button>
       <button class="icon-btn" id="giftBtn" title="Подарки">🎁</button>
       <button class="icon-btn" id="imgBtn" title="Картинка">🖼️</button>
       <input type="file" id="fileInput" accept="image/*" style="display:none" />
-      <input type="text" id="msgInput" placeholder="Напиши сообщение..." />
-      <button class="btn btn-sm" id="sendBtn">→</button>
     </div>
   </div>
 
@@ -259,6 +271,10 @@ input:focus { border-color: #8b5cf6; }
     </div>
     <div class="user-list" id="usersList"></div>
     <div class="user-list hidden" id="channelsList"></div>
+  </div>
+
+  <div class="screen hidden" id="screenProfile">
+    <div class="profile-screen" id="profileContent"></div>
   </div>
 
   <div class="screen hidden" id="screenSettings">
@@ -342,6 +358,7 @@ let adminAuthed = false;
 let typingTimer = null;
 let coinTimer = null;
 let giftTab = 'normal';
+let viewingProfile = null;
 
 let peerConnection = null;
 let localStream = null;
@@ -369,13 +386,14 @@ const NFT_GIFTS = [
 const $ = (id) => document.getElementById(id);
 
 function show(screenId) {
-  ['screenLogin','screenChat','screenUsers','screenSettings','screenGifts','screenAdmin'].forEach(id => {
+  ['screenLogin','screenChat','screenUsers','screenSettings','screenGifts','screenAdmin','screenProfile'].forEach(id => {
     $(id).classList.toggle('hidden', id !== screenId);
   });
   $('backBtn').classList.toggle('hidden', screenId === 'screenLogin' || screenId === 'screenChat');
   $('searchBtn').classList.toggle('hidden', screenId !== 'screenChat');
   $('settingsBtn').classList.toggle('hidden', screenId === 'screenLogin' || screenId === 'screenAdmin');
   $('adminBtn').classList.toggle('hidden', myName !== ADMIN_NAME || screenId === 'screenLogin' || screenId === 'screenAdmin');
+  if (screenId !== 'screenChat') $('attachPanel').classList.remove('open');
 }
 
 function formatTime(ts) {
@@ -534,6 +552,11 @@ function openChannel(channelName) {
   show('screenChat');
 }
 
+function openProfile(name) {
+  viewingProfile = name;
+  socket.emit('get_profile', name);
+}
+
 $('loginBtn').addEventListener('click', () => {
   const name = $('usernameInput').value.trim().toLowerCase();
   if (!name) return;
@@ -566,7 +589,15 @@ function sendMessage() {
   socket.emit('stop_typing', { user: myName });
 }
 
-$('emojiBtn').addEventListener('click', () => { $('emojiGrid').classList.toggle('hidden'); });
+$('attachBtn').addEventListener('click', () => {
+  $('attachPanel').classList.toggle('open');
+});
+
+$('emojiBtn').addEventListener('click', () => {
+  $('attachPanel').classList.remove('open');
+  $('emojiGrid').classList.toggle('hidden');
+});
+
 document.querySelectorAll('.emoji-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     $('msgInput').value += btn.textContent;
@@ -574,7 +605,12 @@ document.querySelectorAll('.emoji-btn').forEach(btn => {
   });
 });
 
-$('giftBtn').addEventListener('click', () => { renderGifts(); show('screenGifts'); });
+$('giftBtn').addEventListener('click', () => {
+  $('attachPanel').classList.remove('open');
+  renderGifts();
+  show('screenGifts');
+});
+
 $('giftTabNormal').addEventListener('click', () => { giftTab = 'normal'; $('giftTabNormal').classList.add('active'); $('giftTabNft').classList.remove('active'); renderGifts(); });
 $('giftTabNft').addEventListener('click', () => { giftTab = 'nft'; $('giftTabNft').classList.add('active'); $('giftTabNormal').classList.remove('active'); renderGifts(); });
 
@@ -603,7 +639,11 @@ function renderGifts() {
   });
 }
 
-$('imgBtn').addEventListener('click', () => $('fileInput').click());
+$('imgBtn').addEventListener('click', () => {
+  $('attachPanel').classList.remove('open');
+  $('fileInput').click();
+});
+
 $('fileInput').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -619,9 +659,11 @@ $('fileInput').addEventListener('change', (e) => {
 });
 
 $('callBtn').addEventListener('click', () => {
+  $('attachPanel').classList.remove('open');
   if (currentMode !== 'private' || !currentPartner) { alert('Звонки доступны только в личном чате'); return; }
   startCall(currentPartner, true);
 });
+
 $('acceptCallBtn').addEventListener('click', () => acceptCall());
 $('declineCallBtn').addEventListener('click', () => endCall(true));
 
@@ -679,7 +721,14 @@ $('notifyBtn').addEventListener('click', () => {
   else alert('Браузер не поддерживает уведомления');
 });
 
-$('backBtn').addEventListener('click', () => joinGlobal());
+$('backBtn').addEventListener('click', () => {
+  if (viewingProfile) {
+    viewingProfile = null;
+    show('screenUsers');
+    return;
+  }
+  joinGlobal();
+});
 
 $('userSearchInput').addEventListener('input', (e) => {
   const q = e.target.value.toLowerCase();
@@ -788,6 +837,59 @@ socket.on('my_nfts', (list) => {
   });
 });
 
+socket.on('profile_data', (data) => {
+  const el = $('profileContent');
+  el.innerHTML = '';
+  const av = document.createElement('div');
+  av.className = 'profile-avatar';
+  av.textContent = data.avatar || '😀';
+  el.appendChild(av);
+  const name = document.createElement('div');
+  name.className = 'profile-name';
+  name.textContent = data.name;
+  el.appendChild(name);
+  if (data.status) {
+    const st = document.createElement('div');
+    st.className = 'profile-status';
+    st.textContent = data.status;
+    el.appendChild(st);
+  }
+  const seen = document.createElement('div');
+  seen.className = 'profile-status';
+  seen.textContent = data.online ? '🟢 онлайн' : formatLastSeen(data.lastSeen);
+  el.appendChild(seen);
+  const btn = document.createElement('button');
+  btn.className = 'btn';
+  btn.textContent = '💬 Написать';
+  btn.addEventListener('click', () => { viewingProfile = null; openPrivate(data.name); });
+  el.appendChild(btn);
+  if (data.nfts && data.nfts.length) {
+    const title = document.createElement('div');
+    title.className = 'profile-section-title';
+    title.textContent = '🎨 Коллекция NFT';
+    el.appendChild(title);
+    data.nfts.forEach(n => {
+      const div = document.createElement('div');
+      div.className = 'nft-item rarity-' + n.rarity;
+      div.innerHTML = '<div class="nft-emoji">' + n.emoji + '</div><div class="nft-info"><div class="nft-name">' + n.name + '</div><div class="nft-number">#' + n.numbers.join(', #') + '</div></div>';
+      el.appendChild(div);
+    });
+  }
+  if (data.gifts && data.gifts.length) {
+    const title = document.createElement('div');
+    title.className = 'profile-section-title';
+    title.textContent = '🎁 Подарки';
+    el.appendChild(title);
+    data.gifts.forEach(g => {
+      const div = document.createElement('div');
+      div.className = 'nft-item';
+      div.innerHTML = '<div class="nft-emoji">' + g.emoji + '</div><div class="nft-info"><div class="nft-name">' + g.name + '</div><div class="nft-number">x' + g.count + '</div></div>';
+      el.appendChild(div);
+    });
+  }
+  show('screenProfile');
+});
+
 socket.on('global_history', (list) => { $('messages').innerHTML = ''; list.forEach(m => addMessage(m, m.user === myName)); });
 socket.on('global_message', (m) => { if (currentMode === 'global') addMessage(m, m.user === myName); });
 socket.on('global_image', (m) => { if (currentMode === 'global') addMessage(m, m.user === myName); });
@@ -820,7 +922,7 @@ socket.on('users_list', (list) => {
     status.className = 'status ' + (u.online ? '' : 'off');
     status.textContent = u.online ? 'онлайн' : formatLastSeen(u.lastSeen);
     div.appendChild(status);
-    div.addEventListener('click', () => openPrivate(u.name));
+    div.addEventListener('click', () => openProfile(u.name));
     el.appendChild(div);
   });
 });
@@ -1168,6 +1270,42 @@ io.on('connection', (socket) => {
       if (owned && owned.length) list.push({ id: g.id, emoji: g.emoji, name: g.name, rarity: g.rarity, numbers: owned });
     });
     socket.emit('my_nfts', list);
+  });
+
+  socket.on('get_profile', (name) => {
+    if (!name) return;
+    const p = profiles[name] || {};
+    const onlineNames = new Set(Array.from(users.values()));
+    const nfts = [];
+    NFT_GIFTS.forEach(g => {
+      const owned = (nftOwners[g.id] || {})[name];
+      if (owned && owned.length) nfts.push({ id: g.id, emoji: g.emoji, name: g.name, rarity: g.rarity, numbers: owned });
+    });
+    const gifts = [];
+    const giftMap = {};
+    const allMsgs = [...globalHistory];
+    Object.values(dialogs).forEach(arr => arr.push(...arr));
+    Object.values(channels).forEach(arr => arr.push(...arr));
+    allMsgs.forEach(m => {
+      const from = m.user || m.from;
+      if (from === name && m.gift && !m.nft) {
+        const key = m.giftName || m.text;
+        giftMap[key] = (giftMap[key] || 0) + 1;
+      }
+    });
+    Object.keys(giftMap).forEach(k => {
+      const g = GIFTS.find(x => x.name === k) || { emoji: '🎁', name: k };
+      gifts.push({ emoji: g.emoji, name: g.name, count: giftMap[k] });
+    });
+    socket.emit('profile_data', {
+      name,
+      avatar: p.avatar || '😀',
+      status: p.status || '',
+      online: onlineNames.has(name),
+      lastSeen: lastSeen[name] || 0,
+      nfts,
+      gifts
+    });
   });
 
   socket.on('get_channels', () => { socket.emit('channels_list', Object.keys(channels).map(n => ({ name: n }))); });
