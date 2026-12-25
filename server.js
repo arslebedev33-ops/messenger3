@@ -79,6 +79,8 @@ const NFT_GIFTS = [
   { id: 'pepe', emoji: '🧸', name: 'Плюш Пепе', price: 300, rarity: 'common', supply: 200 },
 ];
 
+const SELL_RATE = 0.8;
+
 function dialogKey(a, b) { return [a, b].sort().join('__'); }
 function findByUsername(name) { return Array.from(users.entries()).find(([id, n]) => n === name); }
 
@@ -148,6 +150,7 @@ input:focus { border-color: #8b5cf6; }
 .msg-bubble .author { font-size: 11px; opacity: .75; margin-bottom: 4px; font-weight: 600; }
 .msg-bubble .time { font-size: 10px; opacity: .65; margin-top: 5px; text-align: right; }
 .msg-bubble .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.55); border: none; color: #ff6b6b; border-radius: 8px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
+.msg-bubble .sell-btn { position: absolute; top: 4px; left: 4px; background: rgba(0,0,0,.55); border: none; color: #4ade80; border-radius: 8px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
 .system { align-self: center; font-size: 12px; color: #aaa; background: #2a2a45; padding: 4px 12px; border-radius: 12px; animation: slideUp .25s; }
 .input-row { display: flex; padding: 10px 8px; background: #17172a; gap: 6px; align-items: center; border-top: 1px solid #252540; }
 .input-row input { flex: 1; min-width: 0; padding: 11px 14px; font-size: 14px; border-radius: 20px; }
@@ -497,6 +500,16 @@ function addMessage(msg, own) {
   time.className = 'time';
   time.textContent = formatTime(msg.time);
   bubble.appendChild(time);
+  if ((msg.gift || msg.nft) && own) {
+    const sell = document.createElement('button');
+    sell.className = 'sell-btn';
+    sell.textContent = '💰';
+    sell.title = 'Продать';
+    sell.addEventListener('click', () => {
+      socket.emit('sell_gift', { user: myName, giftId: msg.giftId, nft: !!msg.nft, price: msg.giftPrice });
+    });
+    bubble.appendChild(sell);
+  }
   if (myName === ADMIN_NAME) {
     const del = document.createElement('button');
     del.className = 'del-btn';
@@ -1102,7 +1115,7 @@ io.on('connection', (socket) => {
       coins[user] -= gift.price; saveCoins(); socket.emit('coins_update', coins[user]);
     }
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, user, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, user, text: gift.emoji, gift: true, giftId: gift.id, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
     globalHistory.push(msg);
     if (globalHistory.length > 200) globalHistory.shift();
     saveGlobal();
@@ -1118,11 +1131,28 @@ io.on('connection', (socket) => {
     const num = issueNFT(nft.id, user);
     if (!num) { socket.emit('error_msg', 'Тираж закончился'); return; }
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, user, text: nft.emoji, nft: true, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, user, text: nft.emoji, nft: true, giftId: nft.id, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
     globalHistory.push(msg);
     if (globalHistory.length > 200) globalHistory.shift();
     saveGlobal();
     io.to('global').emit('global_message', msg);
+  });
+
+  socket.on('sell_gift', ({ user, giftId, nft, price }) => {
+    if (!user) return;
+    if (nft) {
+      const arr = (nftOwners[giftId] || {})[user];
+      if (!arr || !arr.length) { socket.emit('error_msg', 'Нет этого NFT'); return; }
+      arr.pop();
+      saveNFT();
+    }
+    const refund = Math.round(price * SELL_RATE);
+    if (user !== ADMIN_NAME) {
+      coins[user] = (coins[user] || 0) + refund;
+      saveCoins();
+      socket.emit('coins_update', coins[user]);
+    }
+    socket.emit('error_msg', 'Продано за ' + refund + ' монет');
   });
 
   socket.on('open_private', ({ a, b }) => { const key = dialogKey(a, b); socket.join('private:' + key); socket.emit('private_history', dialogs[key] || []); });
@@ -1160,7 +1190,7 @@ io.on('connection', (socket) => {
     const key = dialogKey(a, b);
     if (!dialogs[key]) dialogs[key] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, from: a, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, from: a, text: gift.emoji, gift: true, giftId: gift.id, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
     dialogs[key].push(msg);
     if (dialogs[key].length > 500) dialogs[key].shift();
     saveData();
@@ -1178,7 +1208,7 @@ io.on('connection', (socket) => {
     const key = dialogKey(a, b);
     if (!dialogs[key]) dialogs[key] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, from: a, text: nft.emoji, nft: true, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, from: a, text: nft.emoji, nft: true, giftId: nft.id, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
     dialogs[key].push(msg);
     if (dialogs[key].length > 500) dialogs[key].shift();
     saveData();
@@ -1230,7 +1260,7 @@ io.on('connection', (socket) => {
     }
     if (!channels[channel]) channels[channel] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, channel, user, text: gift.emoji, gift: true, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, channel, user, text: gift.emoji, gift: true, giftId: gift.id, giftName: gift.name, giftPrice: gift.price, rarity: gift.rarity, time: Date.now(), avatar: avatar || '😀' };
     channels[channel].push(msg);
     if (channels[channel].length > 500) channels[channel].shift();
     saveChannels();
@@ -1247,7 +1277,7 @@ io.on('connection', (socket) => {
     if (!num) { socket.emit('error_msg', 'Тираж закончился'); return; }
     if (!channels[channel]) channels[channel] = [];
     const id = Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-    const msg = { id, channel, user, text: nft.emoji, nft: true, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
+    const msg = { id, channel, user, text: nft.emoji, nft: true, giftId: nft.id, giftName: nft.name, giftPrice: nft.price, rarity: nft.rarity, nftNumber: num, supply: nft.supply, time: Date.now(), avatar: avatar || '😀' };
     channels[channel].push(msg);
     if (channels[channel].length > 500) channels[channel].shift();
     saveChannels();
