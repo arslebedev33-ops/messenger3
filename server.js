@@ -73,10 +73,10 @@ const GIFTS = [
 ];
 
 const NFT_GIFTS = [
-  { id: 'crown', emoji: '💎', name: 'Алмазная корона', price: 1000, rarity: 'epic', supply: 69 },
-  { id: 'socks', emoji: '🧦', name: 'Золотые носки', price: 500, rarity: 'rare', supply: 69 },
-  { id: 'statue', emoji: '🏆', name: 'Статуэтка Рик и Морти', price: 2000, rarity: 'legendary', supply: 69 },
-  { id: 'pepe', emoji: '🧸', name: 'Плюш Пепе', price: 300, rarity: 'common', supply: 69 },
+  { id: 'crown', emoji: '💎', name: 'Алмазная корона', price: 1000, rarity: 'epic', supply: 10 },
+  { id: 'socks', emoji: '🧦', name: 'Золотые носки', price: 500, rarity: 'rare', supply: 50 },
+  { id: 'statue', emoji: '🏆', name: 'Статуэтка Рик и Морти', price: 2000, rarity: 'legendary', supply: 5 },
+  { id: 'pepe', emoji: '🧸', name: 'Плюш Пепе', price: 300, rarity: 'common', supply: 200 },
 ];
 
 function dialogKey(a, b) { return [a, b].sort().join('__'); }
@@ -84,7 +84,7 @@ function findByUsername(name) { return Array.from(users.entries()).find(([id, n]
 
 function issueNFT(nftId, owner) {
   const totalOwned = Object.values(nftOwners[nftId] || {}).reduce((s, arr) => s + arr.length, 0);
-  const maxSupply = NFT_GIFTS.find(g => g.id === nftId)?.supply || 69;
+  const maxSupply = NFT_GIFTS.find(g => g.id === nftId)?.supply || 100;
   if (totalOwned >= maxSupply) return null;
   nftCounter[nftId] = (nftCounter[nftId] || 0) + 1;
   const num = nftCounter[nftId];
@@ -377,10 +377,10 @@ const GIFTS = [
   { id: 'gift', emoji: '🎁', name: 'Подарок', price: 50, rarity: 'rare' },
 ];
 const NFT_GIFTS = [
-  { id: 'crown', emoji: '💎', name: 'Алмазная корона', price: 1000, rarity: 'epic', supply: 69 },
-  { id: 'socks', emoji: '🧦', name: 'Золотые носки', price: 500, rarity: 'rare', supply: 69 },
-  { id: 'statue', emoji: '🏆', name: 'Статуэтка Рик и Морти', price: 2000, rarity: 'legendary', supply: 69 },
-  { id: 'pepe', emoji: '🧸', name: 'Плюш Пепе', price: 300, rarity: 'common', supply: 69 },
+  { id: 'crown', emoji: '💎', name: 'Алмазная корона', price: 1000, rarity: 'epic', supply: 10 },
+  { id: 'socks', emoji: '🧦', name: 'Золотые носки', price: 500, rarity: 'rare', supply: 50 },
+  { id: 'statue', emoji: '🏆', name: 'Статуэтка Рик и Морти', price: 2000, rarity: 'legendary', supply: 5 },
+  { id: 'pepe', emoji: '🧸', name: 'Плюш Пепе', price: 300, rarity: 'common', supply: 200 },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -396,9 +396,7 @@ function show(screenId) {
   if (screenId !== 'screenChat') $('attachPanel').classList.remove('open');
 }
 
-function formatTime(ts) {
-  return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-}
+function formatTime(ts) { return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
 
 function formatLastSeen(ts) {
   if (!ts) return 'был(а) давно';
@@ -589,15 +587,8 @@ function sendMessage() {
   socket.emit('stop_typing', { user: myName });
 }
 
-$('attachBtn').addEventListener('click', () => {
-  $('attachPanel').classList.toggle('open');
-});
-
-$('emojiBtn').addEventListener('click', () => {
-  $('attachPanel').classList.remove('open');
-  $('emojiGrid').classList.toggle('hidden');
-});
-
+$('attachBtn').addEventListener('click', () => { $('attachPanel').classList.toggle('open'); });
+$('emojiBtn').addEventListener('click', () => { $('attachPanel').classList.remove('open'); $('emojiGrid').classList.toggle('hidden'); });
 document.querySelectorAll('.emoji-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     $('msgInput').value += btn.textContent;
@@ -605,12 +596,7 @@ document.querySelectorAll('.emoji-btn').forEach(btn => {
   });
 });
 
-$('giftBtn').addEventListener('click', () => {
-  $('attachPanel').classList.remove('open');
-  renderGifts();
-  show('screenGifts');
-});
-
+$('giftBtn').addEventListener('click', () => { $('attachPanel').classList.remove('open'); renderGifts(); show('screenGifts'); });
 $('giftTabNormal').addEventListener('click', () => { giftTab = 'normal'; $('giftTabNormal').classList.add('active'); $('giftTabNft').classList.remove('active'); renderGifts(); });
 $('giftTabNft').addEventListener('click', () => { giftTab = 'nft'; $('giftTabNft').classList.add('active'); $('giftTabNormal').classList.remove('active'); renderGifts(); });
 
@@ -639,11 +625,7 @@ function renderGifts() {
   });
 }
 
-$('imgBtn').addEventListener('click', () => {
-  $('attachPanel').classList.remove('open');
-  $('fileInput').click();
-});
-
+$('imgBtn').addEventListener('click', () => { $('attachPanel').classList.remove('open'); $('fileInput').click(); });
 $('fileInput').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -722,11 +704,7 @@ $('notifyBtn').addEventListener('click', () => {
 });
 
 $('backBtn').addEventListener('click', () => {
-  if (viewingProfile) {
-    viewingProfile = null;
-    show('screenUsers');
-    return;
-  }
+  if (viewingProfile) { viewingProfile = null; show('screenUsers'); return; }
   joinGlobal();
 });
 
@@ -1029,6 +1007,20 @@ socket.on('message_deleted', ({ id }) => {
 socket.on('system', addSystem);
 socket.on('error_msg', (t) => alert(t));
 
+socket.on('disconnect', () => {
+  addSystem('Соединение потеряно, переподключаемся...');
+});
+
+socket.on('connect', () => {
+  if (myName) {
+    socket.emit('register', { name: myName, avatar: myAvatar, status: myStatus });
+    if (currentMode === 'global') socket.emit('join_global', myName);
+    else if (currentMode === 'private' && currentPartner) socket.emit('open_private', { a: myName, b: currentPartner });
+    else if (currentMode === 'channel' && currentChannel) socket.emit('open_channel', currentChannel);
+    addSystem('Соединение восстановлено');
+  }
+});
+
 if (myName) $('usernameInput').value = myName;
 </script>
 </body>
@@ -1281,11 +1273,10 @@ io.on('connection', (socket) => {
       const owned = (nftOwners[g.id] || {})[name];
       if (owned && owned.length) nfts.push({ id: g.id, emoji: g.emoji, name: g.name, rarity: g.rarity, numbers: owned });
     });
-    const gifts = [];
     const giftMap = {};
     const allMsgs = [...globalHistory];
-    Object.values(dialogs).forEach(arr => arr.push(...arr));
-    Object.values(channels).forEach(arr => arr.push(...arr));
+    Object.values(dialogs).forEach(arr => allMsgs.push(...arr));
+    Object.values(channels).forEach(arr => allMsgs.push(...arr));
     allMsgs.forEach(m => {
       const from = m.user || m.from;
       if (from === name && m.gift && !m.nft) {
@@ -1293,9 +1284,9 @@ io.on('connection', (socket) => {
         giftMap[key] = (giftMap[key] || 0) + 1;
       }
     });
-    Object.keys(giftMap).forEach(k => {
+    const gifts = Object.keys(giftMap).map(k => {
       const g = GIFTS.find(x => x.name === k) || { emoji: '🎁', name: k };
-      gifts.push({ emoji: g.emoji, name: g.name, count: giftMap[k] });
+      return { emoji: g.emoji, name: g.name, count: giftMap[k] };
     });
     socket.emit('profile_data', {
       name,
