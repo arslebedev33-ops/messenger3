@@ -214,6 +214,10 @@ input:focus { border-color: #8b5cf6; }
 .profile-name { font-size: 24px; font-weight: 800; text-align: center; }
 .profile-status { font-size: 14px; color: #aaa; text-align: center; }
 .profile-section-title { font-size: 13px; font-weight: 700; color: #bbb; margin-top: 12px; letter-spacing: .5px; text-transform: uppercase; }
+.stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; padding: 16px; }
+.stat-card { padding: 16px; background: #1e1e34; border-radius: 16px; box-shadow: 0 3px 10px rgba(0,0,0,.25); text-align: center; }
+.stat-value { font-size: 28px; font-weight: 800; background: linear-gradient(135deg, #6366f1, #ec4899); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.stat-label { font-size: 12px; color: #999; margin-top: 4px; }
 .attach-panel { display: none; position: absolute; left: 8px; right: 8px; bottom: 64px; background: #1e1e34; border-radius: 16px; padding: 10px; gap: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.6); z-index: 50; justify-content: space-around; }
 .attach-panel.open { display: flex; }
 .attach-panel .icon-btn { width: 44px; height: 44px; font-size: 22px; }
@@ -949,9 +953,44 @@ socket.on('stop_typing', () => { $('typingIndicator').textContent = ''; });
 socket.on('admin_ok', () => {
   adminAuthed = true;
   socket.emit('admin_list');
+  socket.emit('admin_stats');
   $('adminPassScreen').classList.add('hidden');
   $('adminList').classList.remove('hidden');
   $('adminMessages').classList.add('hidden');
+});
+
+socket.on('admin_stats_data', (stats) => {
+  const el = $('adminMessages');
+  el.innerHTML = '<div class="note">📊 Статистика</div>';
+  el.classList.remove('hidden');
+  $('adminList').classList.add('hidden');
+  const grid = document.createElement('div');
+  grid.className = 'stats-grid';
+  const cards = [
+    { v: stats.users, l: '👥 Пользователей' },
+    { v: stats.globalMsgs, l: '💬 В общем чате' },
+    { v: stats.dialogs, l: '💌 Диалогов' },
+    { v: stats.privateMsgs, l: '💌 Личных сообщений' },
+    { v: stats.channels, l: '📢 Каналов' },
+    { v: stats.channelMsgs, l: '📢 Сообщений в каналах' },
+    { v: stats.gifts, l: '🎁 Подарков' },
+    { v: stats.nfts, l: '🎨 NFT' },
+    { v: stats.coins, l: '💰 Монет всего' },
+    { v: stats.calls, l: '📞 Звонков' },
+  ];
+  cards.forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'stat-card';
+    d.innerHTML = '<div class="stat-value">' + c.v + '</div><div class="stat-label">' + c.l + '</div>';
+    grid.appendChild(d);
+  });
+  el.appendChild(grid);
+  const back = document.createElement('button');
+  back.className = 'btn btn-sm';
+  back.textContent = '← К списку';
+  back.style.margin = '8px 16px';
+  back.addEventListener('click', () => { $('adminMessages').classList.add('hidden'); $('adminList').classList.remove('hidden'); });
+  el.appendChild(back);
 });
 
 socket.on('admin_dialogs', (list) => {
@@ -1383,6 +1422,7 @@ io.on('connection', (socket) => {
   socket.on('admin_list', () => {
     const list = [];
     list.push({ key: 'global', title: 'Общий чат', count: globalHistory.length });
+    list.push({ key: 'stats', title: '📊 Статистика', count: '' });
     Object.keys(dialogs).forEach(key => { const [a, b] = key.split('__'); list.push({ key, title: a + ' ↔ ' + b, count: dialogs[key].length }); });
     Object.keys(channels).forEach(name => { list.push({ key: 'channel:' + name, title: '📢 ' + name, count: channels[name].length }); });
     list.push({ key: 'calls', title: '📞 Журнал звонков', count: callsLog.length });
@@ -1390,10 +1430,18 @@ io.on('connection', (socket) => {
   });
 
   socket.on('admin_read', (key) => {
+    if (key === 'stats') {
+      socket.emit('admin_stats_data', computeStats());
+      return;
+    }
     if (key === 'global') socket.emit('admin_dialog_content', { title: 'Общий чат', messages: globalHistory });
     else if (key === 'calls') socket.emit('admin_dialog_content', { title: '📞 Журнал звонков', messages: callsLog.map(c => ({ from: c.from, text: '→ ' + c.to, time: c.time })) });
     else if (key.startsWith('channel:')) { const n = key.replace('channel:', ''); socket.emit('admin_dialog_content', { title: '📢 ' + n, messages: channels[n] || [] }); }
     else { const [a, b] = key.split('__'); socket.emit('admin_dialog_content', { title: a + ' ↔ ' + b, messages: dialogs[key] || [] }); }
+  });
+
+  socket.on('admin_stats', () => {
+    socket.emit('admin_stats_data', computeStats());
   });
 
   socket.on('disconnect', () => {
@@ -1402,6 +1450,41 @@ io.on('connection', (socket) => {
     users.delete(socket.id);
   });
 });
+
+function computeStats() {
+  const usersCount = knownUsers.size;
+  const globalMsgs = globalHistory.length;
+  const dialogKeys = Object.keys(dialogs);
+  const privateMsgs = dialogKeys.reduce((s, k) => s + (dialogs[k]?.length || 0), 0);
+  const channelKeys = Object.keys(channels);
+  const channelMsgs = channelKeys.reduce((s, k) => s + (channels[k]?.length || 0), 0);
+  let giftsCount = 0;
+  let nftCount = 0;
+  const allMsgs = [...globalHistory];
+  dialogKeys.forEach(k => allMsgs.push(...dialogs[k]));
+  channelKeys.forEach(k => allMsgs.push(...channels[k]));
+  allMsgs.forEach(m => {
+    if (m.gift) giftsCount++;
+    if (m.nft) nftCount++;
+  });
+  let totalCoins = 0;
+  Object.values(coins).forEach(v => totalCoins += (v || 0));
+  Object.values(nftOwners).forEach(obj => Object.values(obj).forEach(arr => arr.forEach(() => {
+    const g = NFT_GIFTS.find(x => x.id === Object.keys(nftOwners).find(k => nftOwners[k] === obj));
+  })));
+  return {
+    users: usersCount,
+    globalMsgs,
+    dialogs: dialogKeys.length,
+    privateMsgs,
+    channels: channelKeys.length,
+    channelMsgs,
+    gifts: giftsCount,
+    nfts: nftCount,
+    coins: totalCoins,
+    calls: callsLog.length
+  };
+}
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, async () => {
