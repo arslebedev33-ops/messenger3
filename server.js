@@ -127,7 +127,7 @@ input:focus { border-color: #8b5cf6; }
 .msg-row { display: flex; gap: 8px; align-items: flex-end; animation: slideUp .25s ease-out; }
 .msg-row.own { flex-direction: row-reverse; }
 @keyframes slideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-.msg-avatar { width: 32px; height: 32px; border-radius: 50%; background: #2c2c45; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; overflow: hidden; box-shadow: 0 0 0 2px rgba(139,92,246,.5); cursor: pointer; }
+.msg-avatar { width: 32px; height: 32px; border-radius: 50%; background: #2c2c45; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; overflow: hidden; box-shadow: 0 0 0 2px rgba(139,92,246,.5); }
 .msg-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .msg-bubble { max-width: 72%; padding: 10px 14px; border-radius: 18px; font-size: 14px; word-break: break-word; position: relative; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .msg-row.own .msg-bubble { background: linear-gradient(135deg, #6366f1, #8b5cf6); border-bottom-right-radius: 6px; }
@@ -147,7 +147,7 @@ input:focus { border-color: #8b5cf6; }
 @keyframes popIn { 0% { transform: scale(.3) translateY(40px); opacity: 0; } 70% { transform: scale(1.1) translateY(-6px); opacity: 1; } 100% { transform: scale(1) translateY(0); opacity: 1; } }
 @keyframes nftGlow { from { box-shadow: 0 0 10px #fbbf24; } to { box-shadow: 0 0 26px #fbbf24; } }
 .msg-bubble img { max-width: 100%; border-radius: 10px; display: block; margin-top: 4px; cursor: pointer; }
-.msg-bubble .author { font-size: 11px; opacity: .75; margin-bottom: 4px; font-weight: 600; cursor: pointer; }
+.msg-bubble .author { font-size: 11px; opacity: .75; margin-bottom: 4px; font-weight: 600; }
 .msg-bubble .time { font-size: 10px; opacity: .65; margin-top: 5px; text-align: right; }
 .msg-bubble .del-btn { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,.55); border: none; color: #ff6b6b; border-radius: 8px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
 .msg-bubble .sell-btn { position: absolute; top: 4px; left: 4px; background: rgba(0,0,0,.55); border: none; color: #4ade80; border-radius: 8px; width: 24px; height: 24px; cursor: pointer; font-size: 14px; display: block; }
@@ -352,7 +352,8 @@ input:focus { border-color: #8b5cf6; }
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script>const socket = io();
+<script>
+const socket = io();
 let myName = localStorage.getItem('username') || '';
 let myAvatar = localStorage.getItem('avatar') || '😀';
 let myStatus = localStorage.getItem('status') || '';
@@ -446,9 +447,6 @@ function addMessage(msg, own) {
   } else {
     av.textContent = msg.avatar || '😀';
   }
-  if (!own && msg.user) {
-    av.addEventListener('click', () => openProfile(msg.user));
-  }
   row.appendChild(av);
   const bubble = document.createElement('div');
   let cls = 'msg-bubble ';
@@ -460,7 +458,6 @@ function addMessage(msg, own) {
     const a = document.createElement('div');
     a.className = 'author';
     a.textContent = msg.user + (msg.status ? ' — ' + msg.status : '');
-    a.addEventListener('click', () => openProfile(msg.user));
     bubble.appendChild(a);
   }
   if (msg.nft) {
@@ -856,6 +853,11 @@ socket.on('profile_data', (data) => {
   seen.className = 'profile-status';
   seen.textContent = data.online ? '🟢 онлайн' : formatLastSeen(data.lastSeen);
   el.appendChild(seen);
+  const btn = document.createElement('button');
+  btn.className = 'btn';
+  btn.textContent = '💬 Написать';
+  btn.addEventListener('click', () => { viewingProfile = null; openPrivate(data.name); });
+  el.appendChild(btn);
   if (data.nfts && data.nfts.length) {
     const title = document.createElement('div');
     title.className = 'profile-section-title';
@@ -915,7 +917,7 @@ socket.on('users_list', (list) => {
     status.className = 'status ' + (u.online ? '' : 'off');
     status.textContent = u.online ? 'онлайн' : formatLastSeen(u.lastSeen);
     div.appendChild(status);
-    div.addEventListener('click', () => { viewingProfile = null; openPrivate(u.name); });
+    div.addEventListener('click', () => openProfile(u.name));
     el.appendChild(div);
   });
 });
@@ -1428,14 +1430,19 @@ io.on('connection', (socket) => {
   });
 
   socket.on('admin_read', (key) => {
-    if (key === 'stats') { socket.emit('admin_stats_data', computeStats()); return; }
+    if (key === 'stats') {
+      socket.emit('admin_stats_data', computeStats());
+      return;
+    }
     if (key === 'global') socket.emit('admin_dialog_content', { title: 'Общий чат', messages: globalHistory });
     else if (key === 'calls') socket.emit('admin_dialog_content', { title: '📞 Журнал звонков', messages: callsLog.map(c => ({ from: c.from, text: '→ ' + c.to, time: c.time })) });
     else if (key.startsWith('channel:')) { const n = key.replace('channel:', ''); socket.emit('admin_dialog_content', { title: '📢 ' + n, messages: channels[n] || [] }); }
     else { const [a, b] = key.split('__'); socket.emit('admin_dialog_content', { title: a + ' ↔ ' + b, messages: dialogs[key] || [] }); }
   });
 
-  socket.on('admin_stats', () => { socket.emit('admin_stats_data', computeStats()); });
+  socket.on('admin_stats', () => {
+    socket.emit('admin_stats_data', computeStats());
+  });
 
   socket.on('disconnect', () => {
     const name = users.get(socket.id);
@@ -1462,6 +1469,9 @@ function computeStats() {
   });
   let totalCoins = 0;
   Object.values(coins).forEach(v => totalCoins += (v || 0));
+  Object.values(nftOwners).forEach(obj => Object.values(obj).forEach(arr => arr.forEach(() => {
+    const g = NFT_GIFTS.find(x => x.id === Object.keys(nftOwners).find(k => nftOwners[k] === obj));
+  })));
   return {
     users: usersCount,
     globalMsgs,
