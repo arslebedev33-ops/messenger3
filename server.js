@@ -11,16 +11,7 @@ const SUPABASE_URL = 'https://ztxywvjeufoxoprlgdsf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ofzir7Ifte0G0ukISjh6Bg_W5dhuXL-';
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-let dialogs = {};
-let globalHistory = [];
-let callsLog = [];
-let channels = {};
-let profiles = {};
-let lastSeen = {};
-let coins = {};
-let nftOwners = {};
-let nftCounter = {};
-let streaks = {};
+let dialogs = {}, globalHistory = [], callsLog = [], channels = {}, profiles = {}, lastSeen = {}, coins = {}, nftOwners = {}, nftCounter = {}, streaks = {};
 
 async function loadAll() {
   try {
@@ -34,10 +25,7 @@ async function loadAll() {
       if (row.key === 'profiles') profiles = row.value || {};
       if (row.key === 'lastseen') lastSeen = row.value || {};
       if (row.key === 'coins') coins = row.value || {};
-      if (row.key === 'nft') {
-        nftOwners = row.value?.owners || {};
-        nftCounter = row.value?.counter || {};
-      }
+      if (row.key === 'nft') { nftOwners = row.value?.owners || {}; nftCounter = row.value?.counter || {}; }
       if (row.key === 'streaks') streaks = row.value || {};
     });
     console.log('Loaded from Supabase');
@@ -51,15 +39,15 @@ async function saveKey(key, value) {
   } catch (e) { console.log('saveKey error:', e.message); }
 }
 
-function saveData() { saveKey('dialogs', dialogs); }
-function saveGlobal() { saveKey('global', globalHistory.slice(-200)); }
-function saveCalls() { saveKey('calls', callsLog.slice(-500)); }
-function saveChannels() { saveKey('channels', channels); }
-function saveProfiles() { saveKey('profiles', profiles); }
-function saveLastSeen() { saveKey('lastseen', lastSeen); }
-function saveCoins() { saveKey('coins', coins); }
-function saveNFT() { saveKey('nft', { owners: nftOwners, counter: nftCounter }); }
-function saveStreaks() { saveKey('streaks', streaks); }
+const saveData = () => saveKey('dialogs', dialogs);
+const saveGlobal = () => saveKey('global', globalHistory.slice(-200));
+const saveCalls = () => saveKey('calls', callsLog.slice(-500));
+const saveChannels = () => saveKey('channels', channels);
+const saveProfiles = () => saveKey('profiles', profiles);
+const saveLastSeen = () => saveKey('lastseen', lastSeen);
+const saveCoins = () => saveKey('coins', coins);
+const saveNFT = () => saveKey('nft', { owners: nftOwners, counter: nftCounter });
+const saveStreaks = () => saveKey('streaks', streaks);
 
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
@@ -83,9 +71,8 @@ const NFT_GIFTS = [
 ];
 
 const SELL_RATE = 0.8;
-
-function dialogKey(a, b) { return [a, b].sort().join('__'); }
-function findByUsername(name) { return Array.from(users.entries()).find(([id, n]) => n === name); }
+const dialogKey = (a, b) => [a, b].sort().join('__');
+const findByUsername = (name) => Array.from(users.entries()).find(([id, n]) => n === name);
 
 function issueNFT(nftId, owner) {
   const totalOwned = Object.values(nftOwners[nftId] || {}).reduce((s, arr) => s + arr.length, 0);
@@ -107,11 +94,8 @@ function updateStreak(a, b) {
   const s = streaks[key];
   if (s.last !== today) {
     const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    if (s.last === yesterday && s.byA && s.byB) s.count += 1;
-    else s.count = 0;
-    s.last = today;
-    s.byA = '';
-    s.byB = '';
+    if (s.last === yesterday && s.byA && s.byB) s.count += 1; else s.count = 0;
+    s.last = today; s.byA = ''; s.byB = '';
   }
   if (a < b) s.byA = today; else s.byB = today;
   if (s.byA && s.byB && s.count === 0) s.count = 1;
@@ -1135,8 +1119,6 @@ if (myName) $('usernameInput').value = myName;
 app.get('/sw.js', (req, res) => res.sendFile(__dirname + '/sw.js'));
 app.get('/manifest.json', (req, res) => res.sendFile(__dirname + '/manifest.json'));
 
-function dialogKey(a, b) { return [a, b].sort().join('__'); }
-
 io.on('connection', (socket) => {
   let currentUser = null;
 
@@ -1557,4 +1539,7 @@ function computeStats() {
 }
 
 const PORT = process.env.PORT || 3000;
-server.listen
+server.listen(PORT, async () => {
+  await loadAll();
+  console.log('http://localhost:' + PORT);
+});
