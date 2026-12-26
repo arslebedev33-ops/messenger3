@@ -11,7 +11,15 @@ const SUPABASE_URL = 'https://ztxywvjeufoxoprlgdsf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_Ofzir7Ifte0G0ukISjh6Bg_W5dhuXL-';
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-let dialogs = {}, globalHistory = [], callsLog = [], channels = {}, profiles = {}, lastSeen = {}, coins = {}, nftOwners = {}, nftCounter = {}, streaks = {};
+let dialogs = {};
+let globalHistory = [];
+let callsLog = [];
+let channels = {};
+let profiles = {};
+let lastSeen = {};
+let coins = {};
+let nftOwners = {};
+let nftCounter = {};
 
 async function loadAll() {
   try {
@@ -25,8 +33,10 @@ async function loadAll() {
       if (row.key === 'profiles') profiles = row.value || {};
       if (row.key === 'lastseen') lastSeen = row.value || {};
       if (row.key === 'coins') coins = row.value || {};
-      if (row.key === 'nft') { nftOwners = row.value?.owners || {}; nftCounter = row.value?.counter || {}; }
-      if (row.key === 'streaks') streaks = row.value || {};
+      if (row.key === 'nft') {
+        nftOwners = row.value?.owners || {};
+        nftCounter = row.value?.counter || {};
+      }
     });
     console.log('Loaded from Supabase');
   } catch (e) { console.log('loadAll error:', e.message); }
@@ -39,15 +49,14 @@ async function saveKey(key, value) {
   } catch (e) { console.log('saveKey error:', e.message); }
 }
 
-const saveData = () => saveKey('dialogs', dialogs);
-const saveGlobal = () => saveKey('global', globalHistory.slice(-200));
-const saveCalls = () => saveKey('calls', callsLog.slice(-500));
-const saveChannels = () => saveKey('channels', channels);
-const saveProfiles = () => saveKey('profiles', profiles);
-const saveLastSeen = () => saveKey('lastseen', lastSeen);
-const saveCoins = () => saveKey('coins', coins);
-const saveNFT = () => saveKey('nft', { owners: nftOwners, counter: nftCounter });
-const saveStreaks = () => saveKey('streaks', streaks);
+function saveData() { saveKey('dialogs', dialogs); }
+function saveGlobal() { saveKey('global', globalHistory.slice(-200)); }
+function saveCalls() { saveKey('calls', callsLog.slice(-500)); }
+function saveChannels() { saveKey('channels', channels); }
+function saveProfiles() { saveKey('profiles', profiles); }
+function saveLastSeen() { saveKey('lastseen', lastSeen); }
+function saveCoins() { saveKey('coins', coins); }
+function saveNFT() { saveKey('nft', { owners: nftOwners, counter: nftCounter }); }
 
 const ADMIN_NAME = 'print';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ars3636';
@@ -71,8 +80,9 @@ const NFT_GIFTS = [
 ];
 
 const SELL_RATE = 0.8;
-const dialogKey = (a, b) => [a, b].sort().join('__');
-const findByUsername = (name) => Array.from(users.entries()).find(([id, n]) => n === name);
+
+function dialogKey(a, b) { return [a, b].sort().join('__'); }
+function findByUsername(name) { return Array.from(users.entries()).find(([id, n]) => n === name); }
 
 function issueNFT(nftId, owner) {
   const totalOwned = Object.values(nftOwners[nftId] || {}).reduce((s, arr) => s + arr.length, 0);
@@ -85,22 +95,6 @@ function issueNFT(nftId, owner) {
   nftOwners[nftId][owner].push(num);
   saveNFT();
   return num;
-}
-
-function updateStreak(a, b) {
-  const key = dialogKey(a, b);
-  const today = new Date().toISOString().slice(0, 10);
-  if (!streaks[key]) streaks[key] = { count: 0, last: '', byA: '', byB: '' };
-  const s = streaks[key];
-  if (s.last !== today) {
-    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    if (s.last === yesterday && s.byA && s.byB) s.count += 1; else s.count = 0;
-    s.last = today; s.byA = ''; s.byB = '';
-  }
-  if (a < b) s.byA = today; else s.byB = today;
-  if (s.byA && s.byB && s.count === 0) s.count = 1;
-  saveStreaks();
-  io.to('private:' + key).emit('streak_update', s.count);
 }
 
 app.get('/', (req, res) => {
@@ -254,7 +248,6 @@ input:focus { border-color: #8b5cf6; }
   </div>
 
   <div class="screen hidden" id="screenChat">
-    <div id="streakBar" class="hidden" style="text-align:center;padding:4px;font-size:13px;color:#fbbf24;font-weight:700"></div>
     <div class="messages" id="messages"></div>
     <div class="typing" id="typingIndicator"></div>
     <div class="emoji-grid hidden" id="emojiGrid">
@@ -553,7 +546,6 @@ function joinGlobal() {
   currentChannel = null;
   $('chatTitle').textContent = '💬 Общий чат';
   $('messages').innerHTML = '';
-  $('streakBar').classList.add('hidden');
   socket.emit('join_global', myName);
   show('screenChat');
 }
@@ -564,7 +556,6 @@ function openPrivate(partner) {
   currentChannel = null;
   $('chatTitle').textContent = '💬 ' + partner;
   $('messages').innerHTML = '';
-  $('streakBar').classList.add('hidden');
   socket.emit('open_private', { a: myName, b: partner });
   show('screenChat');
 }
@@ -575,7 +566,6 @@ function openChannel(channelName) {
   currentPartner = null;
   $('chatTitle').textContent = '📢 ' + channelName;
   $('messages').innerHTML = '';
-  $('streakBar').classList.add('hidden');
   socket.emit('open_channel', channelName);
   show('screenChat');
 }
@@ -833,23 +823,6 @@ socket.on('call_busy', () => { alert('Абонент занят'); endCall(false
 
 socket.on('coins_update', (val) => { myCoins = val; updateCoinBadge(); });
 
-socket.on('streak_update', (count) => {
-  if (currentMode !== 'private') return;
-  const bar = $('streakBar');
-  if (count > 0) { bar.textContent = '🔥 ' + count + ' дн.'; bar.classList.remove('hidden'); }
-  else bar.classList.add('hidden');
-});
-
-socket.on('anon_incoming', ({ text, from }) => {
-  if (confirm('🎭 Анонимное сообщение:\n\n' + text + '\n\nОтветить анонимно?')) {
-    const reply = prompt('Ответ анонимно:');
-    if (reply && reply.trim()) {
-      socket.emit('anon_reply', { to: from, text: reply });
-      alert('Ответ отправлен анонимно!');
-    }
-  }
-});
-
 socket.on('my_nfts', (list) => {
   const el = $('myNftList');
   el.innerHTML = '';
@@ -883,18 +856,6 @@ socket.on('profile_data', (data) => {
   seen.className = 'profile-status';
   seen.textContent = data.online ? '🟢 онлайн' : formatLastSeen(data.lastSeen);
   el.appendChild(seen);
-  const anonBtn = document.createElement('button');
-  anonBtn.className = 'btn';
-  anonBtn.style.marginTop = '10px';
-  anonBtn.textContent = '🎭 Написать анонимно';
-  anonBtn.addEventListener('click', () => {
-    const text = prompt('Анонимное сообщение для ' + data.name);
-    if (text && text.trim()) {
-      socket.emit('anon_message', { to: data.name, text });
-      alert('Отправлено анонимно!');
-    }
-  });
-  el.appendChild(anonBtn);
   if (data.nfts && data.nfts.length) {
     const title = document.createElement('div');
     title.className = 'profile-section-title';
@@ -1119,6 +1080,8 @@ if (myName) $('usernameInput').value = myName;
 app.get('/sw.js', (req, res) => res.sendFile(__dirname + '/sw.js'));
 app.get('/manifest.json', (req, res) => res.sendFile(__dirname + '/manifest.json'));
 
+function dialogKey(a, b) { return [a, b].sort().join('__'); }
+
 io.on('connection', (socket) => {
   let currentUser = null;
 
@@ -1241,7 +1204,6 @@ io.on('connection', (socket) => {
     if (dialogs[key].length > 500) dialogs[key].shift();
     saveData();
     io.to('private:' + key).emit('private_message', msg);
-    updateStreak(a, b);
   });
 
   socket.on('private_image', ({ a, b, image, avatar }) => {
@@ -1288,30 +1250,6 @@ io.on('connection', (socket) => {
     if (dialogs[key].length > 500) dialogs[key].shift();
     saveData();
     io.to('private:' + key).emit('private_message', msg);
-  });
-
-  socket.on('anon_message', ({ to, text }) => {
-    if (!to || !text || !text.trim()) return;
-    const key = dialogKey('anon_' + currentUser, to);
-    if (!dialogs[key]) dialogs[key] = [];
-    const msg = { id: Date.now() + '_' + Math.random().toString(36).slice(2, 8), from: '🎭 Аноним', text: text.trim().slice(0, 2000), time: Date.now(), anon: true, anonTo: to };
-    dialogs[key].push(msg);
-    if (dialogs[key].length > 200) dialogs[key].shift();
-    saveData();
-    const t = findByUsername(to);
-    if (t) io.to(t[0]).emit('anon_incoming', { text: msg.text, from: currentUser });
-  });
-
-  socket.on('anon_reply', ({ to, text }) => {
-    if (!to || !text || !text.trim()) return;
-    const key = dialogKey('anon_' + currentUser, to);
-    if (!dialogs[key]) dialogs[key] = [];
-    const msg = { id: Date.now() + '_' + Math.random().toString(36).slice(2, 8), from: '🎭 Аноним', text: text.trim().slice(0, 2000), time: Date.now(), anon: true, anonTo: to };
-    dialogs[key].push(msg);
-    if (dialogs[key].length > 200) dialogs[key].shift();
-    saveData();
-    const t = findByUsername(to);
-    if (t) io.to(t[0]).emit('anon_incoming', { text: msg.text, from: currentUser });
   });
 
   socket.on('create_channel', (name) => {
